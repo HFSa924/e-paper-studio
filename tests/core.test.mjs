@@ -1,0 +1,215 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { AppStore, normalizeError } from '../studio/core/state.mjs';
+import { DeviceSession, decodeNotification } from '../studio/core/device.mjs';
+import { DataSources, PublicHttp, retryAfter } from '../studio/core/providers.mjs';
+import { eligibleAt, nextBoundary, nextClockSlot, Playlist } from '../studio/core/automation.mjs';
+import { RefreshQueue, LatencyEstimate, protectionSeconds } from '../studio/core/refresh.mjs';
+import { exportSettings, importSettings, loadSettings, SETTINGS_KEY } from '../studio/core/settings.mjs';
+import { destination, distance, mercator, offsetMercator, kmPerMercatorPixel, scaleBar,
+  radarClass, radarClasses, radarInk } from '../studio/core/geography.mjs';
+import { parseCsv, parseIcs, summarizePersonal } from '../studio/core/personal.mjs';
+
+const deferred = () => {
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
+  return { promise, resolve };
+};
+
+test('legacy migration preserves order, disabled entries and sub-kilometre location threshold', () => {
+  const values = new Map(Object.entries({
+    epaper19: '{"run":true}',
+    epaper18: '{"rotate18":true,"pages":[{"id":"flight17","on":true,"min":3},{"id":"weather","on":false}]}',
+    epaper21: '{"order":["flight17","info18"],"flight":2,"send":false}',
+    [SETTINGS_KEY]: '{"distance":0.5}'
+  }));
+  const storage = {
+    getItem: key => values.get(key) ?? null,
+    setItem: (key, val) => values.set(key, val),
+    removeItem: key => values.delete(key),
+  };
+  const settings = loadSettings(storage);
+  assert.equal(settings.auto, true);
+  assert.equal(settings.rotation, true);
+  assert.equal(settings.sendOnConnect, false);
+  assert.equal(settings.distance, .5);
+  assert.deepEqual(settings.entries.slice(0, 2).map(({ template }) => template), ['flight17', 'info18']);
+  assert.equal(settings.entries[0].source, 2);
+  assert.equal(settings.entries[0].dwell, 3);
+  assert.equal(settings.entries.find(item => item.template === 'weather').enabled, false);
+  const backup = exportSettings(storage);
+  backup.settings['another-app'] = { private: true };
+  importSettings(storage, backup);
+  assert.equal(storage.getItem('another-app'), null);
+  assert.throws(() => importSettings(storage, { schema: 8 }), /備份/);
+});
+
+test('date boundaries recover directly after a missed interval and use local clock slots', () => {
+  const last = Date.UTC(2024, 1, 29, 23, 55, 3);
+  assert.equal(nextBoundary(last, 5), Date.UTC(2024, 2, 1));
+  assert.equal(nextBoundary(last + 2 * 86400000, 5), Date.UTC(2024, 2, 3));
+  const monday = new Date(2026, 10, 30, 23, 57, 0);
+  assert.equal(nextClockSlot(+monday, 'invalid, 07:30, 15:12'), +new Date(2026, 11, 1, 7, 30));
+  assert.equal(eligibleAt({ enabled: true, when: 'rain' }, +monday), false);
+  assert.equal(eligibleAt({ enabled: true, when: 'rain' }, +monday, { rain: 'echoes' }), true);
+  assert.equal(eligibleAt({ enabled: true, when: 'weekday' }, +monday), true);
+});
+
+test('playlist skips unavailable data, keeps the pending jump and does not alter edit settings', () => {
+  const entries = ['clock', 'calendar', 'radar'].map(id => Object.freeze({
+    id, when: 'always', enabled: true, dwell: 5, refresh: 1
+  }));
+  const store = new AppStore();
+  store.update('edit', { page: 'weather' });
+  const playlist = new Playlist();
+  playlist.activate(entries[1], 500);
+  assert.equal(playlist.due, 300500);
+  assert.equal(playlist.plan(entries, 3000).entry.id, 'calendar');
+  playlist.jump(-1);
+  for (const now of [3001, 3002]) assert.equal(playlist.plan(entries, now).entry.id, 'clock');
+  playlist.activate(entries[0], 3003);
+  assert.equal(playlist.plan(entries, 4000).entry.id, 'clock');
+  const ctx = { available: ({ id }) => id !== 'radar' };
+  assert.equal(playlist.plan(entries, 400000, ctx).entry.id, 'calendar');
+  assert.equal(store.state.edit.page, 'weather');
+});
+
+test('refresh queue serializes newest work, enforces cooldown, and expires stale jobs', async () => {
+  let now = 0, ready = false;
+  const running = deferred(), trace = [];
+  const queue = new RefreshQueue({ ready: () => ready, now: () => now });
+  const a = queue.enqueue({ key: 'a', auto: true, run: () => trace.push('a') });
+  const b = queue.enqueue({ key: 'b', auto: false, run: () => { trace.push('b'); return running.promise; } });
+  assert.equal(await a, false);
+  assert.equal(await queue.enqueue({ key: 'c', auto: true, run: () => trace.push('c') }), false);
+  assert.deepEqual(trace, []);
+  ready = true;
+  queue.drain();
+  const d = queue.enqueue({ key: 'd', auto: true, expires: 10, run: () => trace.push('d') });
+  assert.ok(queue.active);
+  now = 20;
+  running.resolve(true);
+  assert.equal(await b, true);
+  assert.equal(await d, false);
+  assert.deepEqual(trace, ['b']);
+  const latency = new LatencyEstimate();
+  latency.sample(22000);
+  assert.equal(latency.lead(), 32000);
+  assert.equal(protectionSeconds('experimental', 180), 45);
+});
+
+test('providers run independently, deduplicate, discard superseded work, and honor 429 and 403', async () => {
+  let now = 1000;
+  const pending = deferred();
+  const registry = new DataSources({ now: () => now });
+  const options = { ttl: 500, load: () => pending.promise };
+  const old = registry.load('flight', 'old place', options);
+  assert.strictEqual(registry.load('flight', 'old place', options), old);
+  assert.equal((await registry.load('rain', 'same place', { ttl: 500, load: () => ({ source: 'rain' }) })).state, 'ok');
+  const replacement = registry.load('flight', 'new place', { ttl: 100, load: () => ({ source: 'new' }) });
+  assert.equal((await replacement).record.source, 'new');
+  pending.resolve({ source: 'old' });
+  assert.equal((await old).state, 'canceled');
+  assert.equal(registry.record('flight', 'old place'), null);
+  now = 2000;
+  const failure = target => { throw Object.assign(Error('upstream'), { status: target, retryAt: 5500 }); };
+  assert.equal((await registry.load('flight', 'new place', { ttl: 100, load: () => failure(429) })).state, 'stale');
+  assert.equal(registry.status('flight').state, 'limited');
+  assert.equal((await registry.load('flight', 'new place', { ttl: 100, force: true, load: () => assert.fail() })).state, 'stale');
+  assert.equal((await registry.load('satellite', 'new place', { ttl: 100, load: () => failure(403) })).state, 'denied');
+  assert.equal(retryAfter('15', now), 17000);
+});
+
+test('gateway is used for network/CORS transport failures; received HTTP statuses stay intact', async () => {
+  const network = [];
+  const http = new PublicHttp({
+    gateway: () => 'https://gateway.example',
+    allowGateway: () => true,
+    fetch: async url => {
+      network.push(new URL(url).hostname);
+      if (network.length === 1) throw new TypeError('Failed to fetch');
+      return Response.json({ reading: 1 });
+    },
+  });
+  assert.deepEqual(await http.request('https://provider.example/weather'), { reading: 1 });
+  assert.deepEqual(network, ['provider.example', 'gateway.example']);
+  const denied = new PublicHttp({
+    gateway: () => 'https://gateway.example', allowGateway: () => true,
+    fetch: async url => {
+      assert.ok(url.startsWith('https://provider.example/'));
+      return new Response(null, { status: 403 });
+    },
+  });
+  await assert.rejects(denied.request('https://provider.example/weather'), { status: 403 });
+  const timeout = new PublicHttp({ fetch: async (url, { signal }) =>
+    new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason))) });
+  await assert.rejects(timeout.request('https://provider.example/weather', { timeout: 5 }), { code: 'TIMEOUT' });
+});
+
+test('BLE discovery coalesces connect attempts and releases stale listeners on manual disconnect', async () => {
+  const target = new EventTarget(), channel = new EventTarget();
+  const value = bytes => new DataView(Uint8Array.from(bytes).buffer);
+  let discoveries = 0, disconnects = [], notified = 0;
+  const emit = bytes => { channel.value = value(bytes); channel.dispatchEvent(new Event('characteristicvaluechanged')); };
+  channel.properties = { write: true, notify: true };
+  channel.startNotifications = async () => emit([20,19,6,5,4,3,2,2,255,18,7,1,0]);
+  const mtu = new TextEncoder().encode('mtu=244');
+  channel.writeValueWithResponse = async () => emit(mtu);
+  target.gatt = {
+    connected: false,
+    connect: async () => { target.gatt.connected = true; return target.gatt; },
+    disconnect: () => { target.gatt.connected = false; target.dispatchEvent(new Event('gattserverdisconnected')); },
+    getPrimaryService: async () => ({
+      getCharacteristic: async id => {
+        if (id.startsWith('62750002')) return channel;
+        if (id.startsWith('62750003')) return { readValue: async () => value([25]) };
+        throw Object.assign(Error('missing'), { name: 'NotFoundError' });
+      }
+    }),
+  };
+  const session = new DeviceSession({
+    bluetooth: () => ({ requestDevice: async () => { discoveries++; return target; } }),
+    publish: () => {}, onDisconnect: manual => disconnects.push(manual),
+    onNotification: () => { notified++; },
+  });
+  const job = session.connect();
+  assert.strictEqual(session.connect(), job);
+  const metadata = await job;
+  assert.equal(discoveries, 1);
+  assert.equal(metadata.driver, 2);
+  assert.equal(metadata.capabilities, null);
+  assert.equal(metadata.mtu, 244);
+  session.disconnect();
+  emit(mtu);
+  assert.equal(notified, 2);
+  assert.deepEqual(disconnects, [true]);
+  assert.equal(session.channel, null);
+  await assert.rejects(session.write([1]), { code: 'DISCONNECTED' });
+  assert.equal(decodeNotification(value(new TextEncoder().encode('mtu=9999')), false), null);
+  assert.equal(normalizeError(undefined, 'CONNECTING').phase, 'CONNECTING');
+});
+
+test('distances use WGS84 coordinates across the dateline, and radar classes do not imply rainfall rates', () => {
+  const start = [22.199, 179.9], target = destination(...start, 50, 90);
+  assert.ok(target[1] < -179);
+  assert.ok(Math.abs(distance(...start, ...target) - 50) < .001);
+  const [x, y] = mercator(...start, 7);
+  assert.deepEqual(offsetMercator(...start, 7, x, y, 400, 300), [200, 150]);
+  const units = kmPerMercatorPixel(start[0], 7);
+  const bar = scaleBar(units, 75);
+  assert.ok(bar.pixels <= 75 && Math.abs(bar.km - units * bar.pixels) < 1e-9);
+  assert.equal(radarClass(255, 0, 0, 0, 'hko'), 0);
+  assert.equal(radarClass(255, 0, 0, 255, 'hko'), 6);
+  assert.equal(radarClass(255, 68, 0, 255, 'rainviewer'), 5);
+  const raster = radarClasses({ width: 2, height: 1, data: Uint8Array.of(255,0,0,255,0,0,0,0) }, 'hko');
+  assert.deepEqual([...raster.classes], [6, 0]);
+  assert.equal(radarInk(6, 1, 1, true), 2);
+});
+
+test('local personal data imports valid dates and does not execute markup', () => {
+  const csv = parseCsv('date,title,type\n2026-11-29,"Meeting, room A",agenda\n2026-11-29,Vacuum,task\n');
+  const ics = parseIcs('BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART;VALUE=DATE:20261129\nSUMMARY:Test\nEND:VEVENT\nEND:VCALENDAR');
+  const summary = summarizePersonal([...csv, ...ics], '2026-11-29');
+  assert.ok(summary.agenda.some(line => line.includes('Meeting, room A')));
+  assert.ok(summary.agenda.some(line => line.includes('Test')));
+});

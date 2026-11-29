@@ -92,6 +92,8 @@ def clear_writes(page):
 
 
 def open_tab(page, name):
+    view = page.evaluate('tab => tabView[tab]', name)
+    page.locator(f'[data-view="{view}"]').click()
     page.locator(f'[data-tab="{name}"]').click()
 
 
@@ -155,6 +157,9 @@ def test_offline_editors(page):
     assert len(asset(page,'packed')) == 30000
     assert b'SCREEN_PLANE_STRIDE 50' in asset(page,'c')
     assert len(asset(page,'rle')) > 0
+    bmp = asset(page,'bmp')
+    assert Image.open(io.BytesIO(bmp)).convert('RGB').tobytes() == image.convert('RGB').tobytes()
+    assert int(meta['files']['screen.bmp']['crc32'],16) == zlib.crc32(bmp)
 
     photo = Image.new('RGB',(6,6),(255,20,20))
     source=io.BytesIO()
@@ -287,6 +292,7 @@ try:
             page.add_init_script('window.mockLegacy='+str(legacy).lower()+';'+MOCK)
             page.route('https://example.invalid/**',lambda route:route.fulfill(json={'board':{'title':'Template from JSON'}}))
             page.goto(url)
+            page.wait_for_function('globalThis.studioReady && fontReady')
             if not legacy:
                 test_offline_editors(page)
             test_ble(page,legacy)
@@ -295,6 +301,7 @@ try:
                 page.wait_for_function('navigator.serviceWorker.controller !== null')
                 context.set_offline(True)
                 page.reload()
+                page.wait_for_function('globalThis.studioReady && fontReady')
                 assert page.locator('#screen').evaluate('c=>c.width')==400
                 open_tab(page,'lab')
                 assert page.locator('#labComparisonGrid canvas').count()==8

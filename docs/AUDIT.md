@@ -16,3 +16,17 @@ The production baseline is GitHub main bc71bc510eab9b1b81ccf5c2c9fa9d13a4ca600c 
 |P2|External calendar credentials, continuous iOS background radio access, quantitative HKO/SMG products and hardware firmware recovery need separate evidence or configuration.|Provide honest unavailable states and verifiable interfaces. Keep hardware release independent of web release.|
 
 The local profile matches the reported 13-byte configuration, v1.9 flag layout and mini program GPIO ordering. Prior firmware checks demonstrate RTC rollover, interrupted FDS records and receive-side CRC in simulation. The candidate application partition currently has 132 bytes spare, so V0.3.0 Web features use the existing AFE boundary.
+
+## Effective paths after stabilization
+
+|V0.2.1 entry / override chain|V0.3.0 execution|
+|---|---|
+|`connect` wrappers, `reconnect17`, `recovery17`|`DeviceSession.connect/write/invalidate` own GATT and notifications. `runtime.connect` adds optional sync and reconnect policy. Recovery enters the same scheduling path as other images.|
+|`transmit` and `sendStage`|`frame-renderer.transmit` enqueues a request. `performTransfer` renders at start, then `sendStage` selects compatible transport flags and the device-appropriate refresh result.|
+|`syncData17` / `fetchPage21`|`source-products.js` maps page to parallel named sources. `DataSources.load` deduplicates or cancels on key change. `PublicHttp` validates each response and controls provider cooldowns.|
+|`tick17`, repeated `tick18`, `setRun19`|`ForegroundLoop` owns one timer. `schedulerTick` resolves deadlines, prefetch, playback and retry. `setRun19` updates preferences; the editor stays untouched by playback.|
+|`setTemplate`, `render`, `paletteRegion`, `quantTheme16`|`setTemplate` saves only editor selection. Preview and transmission render via `renderFrame`, with independent transient options and the same BWR quantization. The presentation module owns palette and text-layer treatment.|
+|`drawFlight20`, `drawRain20` / `drawRain21`, `drawSat20`, `satRaster20`|`geo-views.js` owns one implementation per product. `draw17` dispatches directly. RainViewer and HKO feed relative classes from the original image.|
+|`locate21`|`runtime.js` sequences GPS results and reverse geocoding by revision. Each data product rejects a completion from the previous location.|
+
+The original stable `index.html` and Gateway remain available at `bc71bc5`. `e770ca6` records the AFE and deployment-baseline reconciliation.
