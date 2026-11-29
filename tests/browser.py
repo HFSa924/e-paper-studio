@@ -2,7 +2,7 @@
 import ast
 import base64
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from hashlib import sha256
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -107,6 +107,18 @@ def test_responsive(browser, url):
         results.append([width, height, boot])
         context.close()
     return results
+
+
+def test_font_fallback(browser, url):
+    context = browser.new_context(service_workers='block')
+    page = context.new_page()
+    failures = []
+    page.on('pageerror', lambda error: failures.append(str(error)))
+    page.route('**/*.woff2', lambda route: route.abort())
+    visit(page, url)
+    assert page.evaluate("lastPreviewPage==='info18' && appState.state.preview.valid")
+    assert not failures, failures
+    context.close()
 
 
 def test_image_editor(browser, url):
@@ -220,6 +232,18 @@ def test_session(browser, url):
     assert page.evaluate("cfg.template==='note' && previewSelection==='clock' && appState.state.edit.page==='note'")
     assert page.evaluate("JSON.parse(localStorage.getItem('epaper-studio-v01')).template") == frozen
     page.evaluate("""
+      window.simulatedHidden=true;
+      Object.defineProperty(document,'hidden',{get:()=>window.simulatedHidden});
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.refreshBeforeHide=writes.filter(packet=>packet[0]===5).length;
+    """)
+    page.clock.set_fixed_time(FIXED_TIME + timedelta(hours=2))
+    page.wait_for_timeout(1100)
+    assert page.evaluate("writes.filter(packet=>packet[0]===5).length===refreshBeforeHide")
+    page.evaluate("window.simulatedHidden=false;document.dispatchEvent(new Event('visibilitychange'))")
+    page.wait_for_function("playlist.current==='first' && !busy")
+    assert page.evaluate("writes.filter(packet=>packet[0]===5).length===refreshBeforeHide+1")
+    page.evaluate("""
       setRun19(false);
       opt17.autoConnect17=true;opt17.autoRestore17=false;
       device.gatt.disconnect();
@@ -269,6 +293,16 @@ def test_update(browser, url):
     page.locator('#checkUpdate').click()
     page.wait_for_function("$('updateLatest').textContent==='V0.3.0'")
     assert 'V0.3.0' in page.locator('#updateCurrent').text_content()
+    page.evaluate('cooldown=Date.now()+60000')
+    page.locator('#applyUpdate').click()
+    assert '請等候' in page.locator('#updateMessage').text_content()
+    assert 'debug' not in page.url
+    visit(page, url + '?debug=1&safe=1')
+    assert page.locator('#developer').is_visible()
+    page.once('dialog', lambda dialog: dialog.dismiss())
+    visit(page, url + '?reset=1&safe=1')
+    page.wait_for_function("new URL(location.href).searchParams.get('reset')===null")
+    assert page.evaluate('localStorage.getItem(StudioCore.SETTINGS_KEY)') == pref
     context.close()
 
 
@@ -362,6 +396,7 @@ def main():
             exe = which('chromium')
         browser = playwright.chromium.launch(executable_path=exe, args=['--no-sandbox'])
         responsive = test_responsive(browser, url)
+        test_font_fallback(browser, url)
         test_image_editor(browser, url)
         test_session(browser, url)
         test_update(browser, url)
@@ -373,6 +408,7 @@ def main():
             'renders': golden,
             'mock_session': 'passed',
             'photo_overlay_worker': 'passed',
+            'font_failure_fallback': 'passed',
             'offline_shell_and_scoped_cache_clear': 'passed',
         }, ensure_ascii=False, indent=2))
         browser.close()

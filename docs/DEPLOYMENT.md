@@ -19,3 +19,9 @@ curl -fsS -H 'Origin: https://hfsa924.github.io' https://epaper-gateway.sithoufa
 ```
 
 新 Worker 同時接受現有 `/?url=` 與 `/v1/` 供應商路由。部署後確認 health 版本、允許公共端點、JSON／KML 及 image 格式、快取與 429 行為。回退可從 Cloudflare 部署紀錄選上一版。Pages 和 Worker 可各自回退。 [資料來源與 Gateway](DATA_SOURCES.md)
+
+## 本次部署查核
+
+2026-11-29 核對 GitHub Pages 仍提供 V0.2.1，遠端 `main` 為 `bc71bc5`。Git HTTPS 拒絕目前憑證，GitHub Connector 建立備份 ref 回傳 403 `Resource not accessible by integration`。開發分支與穩定基準已保存在工作區及完整 Git bundle。原始碼 ZIP 可作靜態部署。
+
+Wrangler 4 預檢可組裝 V0.3.0 Worker。執行環境尚未登入 Cloudflare，正式 `/health` 回報 V0.2.1。Worker 版本切換以配置完成後的公開 health 回報為準。
