@@ -11,3 +11,14 @@
 |實機|Hardware-tested 待執行|原生韌體斷線時鐘是用戶先前觀察。AFE 無實機 flash、電流或面板壽命資料。|
 
 重現命令見 README。PNG SHA-256 涵蓋編碼後的檔案；不同的 Pillow / zlib 版本可能改變壓縮位元組。模擬圖像、記憶體及 GATT 各測試的輸出不能相互替代。
+
+## 硬件與渲染增補
+
+|測試|結果|
+|---|---|
+|候選 nRF52811 GNU Arm Embedded 12.2.1，-Oz / LTO|負載區段佔 57,212 / 57,344 bytes，RAM 與 Flash 閘門通過。|
+|固定 400×300 混色圖|v1.9 與 7e319619 的 Web 編碼與 Studio 逐 byte 一致，CRC32 6850b4db。測試索引為 (x×71 + y×13 + floor(x/4)×floor(y/8)) mod 3。|
+|節點渲染及封包單元測試|八種不同的決定性輸出、蛇形、照片與文字分流、MSB 首位、兩種位面旗標、分片、RLE、CRC、模板邊界通過。|
+|C 圖片交易測試|驗證兩個位面、交易 ID、CRC、期限及錯序。|
+|Chromium 本機及 mock GATT|八算法總覽、A/B、JSON 版面位置及資料綁定、照片疊 QR、全部位圖格式、AFE／0x19 批次、錯誤後重傳、受限操作、離線重載通過。|
+|zxing-cpp|解碼 Studio PNG 中的一般 QR、照片上的 QR 及 Wi-Fi QR。|

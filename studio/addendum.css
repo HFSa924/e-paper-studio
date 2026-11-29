@@ -1,0 +1,23 @@
+.tabs { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); }
+.tabs button { min-width: 0; white-space: nowrap; padding-inline: 4px; }
+.studio-tools h2 { margin: 0 0 8px; }
+.studio-tools details, details.studio-tools {
+  margin: 14px 0; padding: 11px 12px;
+  border: 1px solid var(--line); border-radius: 10px;
+}
+.studio-tools summary { cursor: pointer; font-weight: 650; }
+.studio-tools fieldset { border: 1px solid var(--line); border-radius: 10px; margin: 14px 0; min-width: 0; }
+.studio-tools pre {
+  white-space: pre-wrap; overflow-wrap: anywhere; background: #f4f5f0;
+  padding: 9px 10px; border-radius: 7px; font-size: 12px; max-height: 210px; overflow: auto;
+}
+.studio-tools .tools-actions { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 10px; }
+.studio-tools .tools-grid, .lab-compare-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.studio-tools .lab-choice { padding: 5px; display: flex; flex-direction: column; gap: 5px; align-items: center; }
+.studio-tools .lab-choice canvas { width: 100%; height: auto; image-rendering: pixelated; }
+.studio-tools textarea { resize: vertical; }
+.studio-tools .mono { font-family: ui-monospace, monospace; }
+#templateVariables label { display: block; margin-top: 9px; }
+#templateVariables label :is(input,textarea,select) { display: block; margin-top: 4px; width: 100%; }
+#templateVariables label small { font-weight: normal; }
+#templateRenderError:empty { display: none; }

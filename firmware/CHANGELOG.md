@@ -1,3 +1,11 @@
+# V0.1.0 · 硬件與渲染增補
+
+- 新增 nRF52811 候選 profile，對應 GATT 13 bytes 和小程序 GPIO 9 bytes，產生共用韌體預設。
+- Studio 加入八種抖動、色調校正、內容分層、A/B、實屏預設與七類位圖匯出。以 v1.9 和固定上游基線的全幅 BWR 測試圖比對。
+- 加入 Static／Dynamic／Native 變數、九款模板、JSON 版面編輯及在地 QR。裝置持續使用原生資訊時鐘、月曆和天氣。
+- legacy 0x19 保留原生指令和 nibble flags，AFE 可用 0x44／0x45 進行完整位面 CRC 交易。開發工具可批次寫入、診斷、重啟、受限重設及可恢復傳輸。
+- 縮短 ASCII 點陣與格式化緩衝區，在 nRF52811 候選 application 區域內保留原有 GPIO、SPI、FDS 與顯示驅動。實機發布待硬件確認。
+
 # V0.1.0 · 研究版
 
 - 在原生 GUI 與 EPD Service 加入 INFO_CLOCK、三主題、本地週曆與天氣。保留上游數字幾何、字型及月曆。

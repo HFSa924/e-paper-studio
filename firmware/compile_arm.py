@@ -7,7 +7,7 @@ target=ET.parse('Keil/EPD-nRF52.uvprojx').find('.//Target')
 controls=target.find('.//Cads/VariousControls')
 def path(name):
     return str(Path('Keil') / name.replace('\\','/'))
-flags=['-mcpu=cortex-m4','-mthumb','-mfloat-abi=soft','-Os','-g','-ffunction-sections','-fdata-sections','-fno-strict-aliasing','-fshort-enums','-std=gnu11']
+flags=['-mcpu=cortex-m4','-mthumb','-mfloat-abi=soft','-Oz','-g','-ffunction-sections','-fdata-sections','-fno-strict-aliasing','-fshort-enums','-std=gnu11']
 flags += ['-D'+v for v in controls.findtext('Define').split()]
 flags += ['-I'+path(v) for v in controls.findtext('IncludePath').split(';') if v]
 sdk=Path('SDK/17.1.0_ddde560')
@@ -27,6 +27,6 @@ for item in target.findall('.//FilePath'):
 # Candidate layout derived from the upstream bootloader and FDS configuration.
 layout=out/'research.ld'
 layout.write_text((sdk/'gcc_nrf52.ld').read_text().replace('LENGTH = 0x17000','LENGTH = 0xe000'))
-subprocess.run(['arm-none-eabi-gcc','-flto','-Os',*flags[:3],'--specs=nano.specs','-T',layout,'-L'+str(mdk),'-Wl,--gc-sections,-Map=arm/research.map',*objects,'-o',out/'research.elf'],check=True)
+subprocess.run(['arm-none-eabi-gcc','-flto','-Oz',*flags[:3],'--specs=nano.specs','-T',layout,'-L'+str(mdk),'-Wl,--gc-sections,-Map=arm/research.map',*objects,'-o',out/'research.elf'],check=True)
 subprocess.run(['arm-none-eabi-size',out/'research.elf'],check=True)
 subprocess.run([os.sys.executable,Path(__file__).resolve().with_name('memory.py')],check=True)

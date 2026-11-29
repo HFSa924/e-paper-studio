@@ -22,10 +22,10 @@ stack=symbols['__StackLimit'][0]
 heap=symbols['__HeapLimit'][0]
 assert heap<=stack and symbols['__StackTop'][0]==0x20006000
 assert symbols['strip_buffer'][1]==1600
-fonts={key:values[1] for key,values in symbols.items() if key.startswith('u8g2_font_wqy') or key.startswith('u8g2_font_helv') or key=='info_ascii'}
+fonts={key:values[1] for key,values in symbols.items() if key.startswith('u8g2_font_wqy') or key.startswith('u8g2_font_helv') or key in {'info_ascii','info_chars','info_descenders'}}
 report=f"""# nRF52811 研究編譯預算
 
-GNU Arm Embedded GCC 12.2，Cortex-M4 soft float，-Os、LTO、newlib-nano。以下均為候選工程或上游檔案數值。實機分區及 stack 高水位仍待量測。
+GNU Arm Embedded GCC 12.2，Cortex-M4 soft float，-Oz、LTO、newlib-nano。以下均為候選工程或上游檔案數值。實機分區及 stack 高水位仍待量測。
 
 |區段|位址或依據|Bytes|
 |---|---|---:|

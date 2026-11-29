@@ -1193,26 +1193,11 @@ size_t GFX_write(Adafruit_GFX* gfx, const char* buffer, size_t size) {
 
 size_t GFX_printf(Adafruit_GFX* gfx, const char* format, ...) {
     va_list va;
-    char tmp[64] = {0};
-    char* buf = tmp;
-    size_t len;
-
+    char buffer[80];
     va_start(va, format);
-    int formatted = vsnprintf(tmp, sizeof(tmp), format, va);
+    int formatted = vsnprintf(buffer, sizeof(buffer), format, va);
     va_end(va);
 
-    if (formatted < 0) return 0;
-    len = (size_t)formatted;
-    if (len > sizeof(tmp) - 1) {
-        buf = malloc(len + 1);
-        if (buf == NULL) return 0;
-        va_start(va, format);
-        vsnprintf(buf, len + 1, format, va);
-        va_end(va);
-    }
-
-    len = GFX_write(gfx, buf, len);
-    if (buf != tmp) free(buf);
-
-    return len;
+    if (formatted <= 0 || (size_t)formatted >= sizeof(buffer)) return 0;
+    return GFX_write(gfx, buffer, (size_t)formatted);
 }

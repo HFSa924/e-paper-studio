@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "E-Paper Studio template v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "name", "background", "variables", "widgets"],
+  "properties": {
+    "schema": {"const": 1},
+    "name": {"type": "string", "minLength": 1, "maxLength": 60},
+    "background": {"enum": ["white", "black"]},
+    "variables": {"type": "array", "maxItems": 32, "items": {"$ref": "#/$defs/variable"}},
+    "widgets": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$ref": "#/$defs/widget"}}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"},
+    "binding": {
+      "type": "object",
+      "required": ["bind"],
+      "additionalProperties": false,
+      "properties": {"bind": {"$ref": "#/$defs/id"}}
+    },
+    "value": {"oneOf": [{"type": "string", "maxLength": 2400}, {"$ref": "#/$defs/binding"}]},
+    "variable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "scope"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "label": {"type": "string", "maxLength": 60},
+        "type": {"enum": ["text", "lines", "date", "number", "secret", "security"]},
+        "scope": {"enum": ["static", "dynamic", "native"]},
+        "default": {"type": ["string", "number", "array"]},
+        "source": {"type": "string"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"scope": {"const": "native"}}},
+          "then": {"required": ["source"], "properties": {"source": {"enum": ["clock.time", "clock.date", "clock.weekday", "clock.lunar"]}}}
+        },
+        {
+          "if": {"properties": {"scope": {"const": "dynamic"}}},
+          "then": {"required": ["source"], "properties": {"source": {
+            "pattern": "^(?:weather\\.(?:location|temperature|description|humidity|rain)|json(?:\\.[A-Za-z0-9_-]{1,40}){1,6})$"
+          }}}
+        },
+        {
+          "if": {"properties": {"type": {"const": "secret"}}},
+          "then": {"properties": {"scope": {"const": "static"}, "default": {"const": ""}}}
+        }
+      ]
+    },
+    "widget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "x", "y", "w", "h"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "type": {"enum": ["text", "line", "box", "clock", "calendar", "todo", "week", "shifts", "countdown", "qr", "wifi", "photo"]},
+        "x": {"type": "integer", "minimum": 0, "maximum": 399},
+        "y": {"type": "integer", "minimum": 0, "maximum": 299},
+        "w": {"type": "integer", "minimum": 1, "maximum": 400},
+        "h": {"type": "integer", "minimum": 1, "maximum": 300},
+        "color": {"enum": ["white", "black", "red"]},
+        "size": {"type": "integer", "minimum": 8, "maximum": 100},
+        "align": {"enum": ["left", "center", "right"]},
+        "fill": {"type": "boolean"},
+        "fit": {"enum": ["contain", "cover", "stretch"]},
+        "value": {"$ref": "#/$defs/value"},
+        "fallback": {"$ref": "#/$defs/value"},
+        "ssid": {"$ref": "#/$defs/value"},
+        "password": {"$ref": "#/$defs/binding"},
+        "security": {"$ref": "#/$defs/value"}
+      },
+      "if": {"properties": {"type": {"const": "wifi"}}},
+      "then": {"required": ["ssid"]}
+    }
+  }
+}

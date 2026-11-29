@@ -18,6 +18,7 @@
 #include "ble_srv_common.h"
 #include "main.h"
 #include "profile.h"
+#include "picture_upload.h"
 #include "lifetime.h"
 #include "app_timer.h"
 #include "nrf_delay.h"
@@ -27,7 +28,6 @@
 #include "sdk_macros.h"
 
 #if defined(S112)
-#define EPD_CFG_52811 {0x14, 0x13, 0x06, 0x05, 0x04, 0x03, 0x02, 0x02, 0xFF, 0x12, 0x07}
 #define EPD_CFG_52810 {0x14, 0x13, 0x12, 0x11, 0x10, 0x0F, 0x0E, 0x02, 0xFF, 0x0D, 0x02}
 #else
 #define EPD_CFG_DEFAULT {0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x03, 0x09, 0x03}
@@ -59,6 +59,7 @@ static uint32_t rle_decompress_from(const uint8_t* src, uint32_t src_len, uint32
 }
 
 static afe_lifetime_t lifetime;
+static afe_picture_t picture;
 static uint32_t last_duration_ticks,last_sync;
 static uint8_t last_page;
 static uint32_t last_day;
@@ -82,6 +83,7 @@ static void write_strip(void *ctx,uint8_t *black,uint8_t *red,uint16_t x,uint16_
 }
 static bool clock_synced;
 static bool info_queued;
+static bool profile_reply_pending;
 
 static void epd_gui_update(void* p_event_data, uint16_t event_size) {
     epd_gui_update_event_t* event = (epd_gui_update_event_t*)p_event_data;
@@ -96,6 +98,7 @@ static void epd_gui_update(void* p_event_data, uint16_t event_size) {
         policy=BATTERY_SAVER;
 #endif
     uint32_t uptime=uptime_seconds();
+    if(afe_picture_active(&picture,uptime)) return;
     if(autonomous && EPD_Faulted()) return;
     if(autonomous && !afe_due(&lifetime,uptime,policy)) return;
     uint32_t started=app_timer_cnt_get();
@@ -202,6 +205,9 @@ static void on_connect(ble_epd_t* p_epd, ble_evt_t* p_ble_evt) {
 static void on_disconnect(ble_epd_t* p_epd, ble_evt_t* p_ble_evt) {
     UNUSED_PARAMETER(p_ble_evt);
     p_epd->conn_handle = BLE_CONN_HANDLE_INVALID;
+    picture.guarded = false;
+    profile_reply_pending = false;
+    p_epd->is_notification_enabled = false;
     if (p_epd->epd) {
         p_epd->epd->drv->sleep(p_epd->epd);
         nrf_delay_ms(200);  // for sleep
@@ -228,14 +234,19 @@ static void epd_send_mtu(ble_epd_t* p_epd) {
     ble_epd_string_send(p_epd, (uint8_t*)buf, strlen(buf));
 }
 
-static void profile_ack(ble_epd_t *epd,uint8_t id,int result) {
-    uint8_t reply[]={0x41,1,id,(uint8_t)(int8_t)result};
+static void transaction_ack(ble_epd_t *epd,uint8_t command,uint8_t id,int result) {
+    uint8_t reply[]={command,1,id,(uint8_t)result};
     ble_epd_string_send(epd,reply,sizeof(reply));
 }
+
 static uint8_t pending_id;
 void ble_epd_poll_profile(ble_epd_t *epd) {
     int result=afe_commit_result();
-    if(result) { force_frame=true; profile_ack(epd,pending_id,result); }
+    if(result) {
+        if(result==1) force_frame=true;
+        if(profile_reply_pending) transaction_ack(epd,0x41,pending_id,result);
+        profile_reply_pending=false;
+    }
 }
 
 static void epd_service_on_write(ble_epd_t* p_epd, uint8_t* p_data, uint16_t length) {
@@ -243,9 +254,12 @@ static void epd_service_on_write(ble_epd_t* p_epd, uint8_t* p_data, uint16_t len
     NRF_LOG_HEXDUMP_DEBUG(p_data, length);
     if (p_data == NULL || length <= 0) return;
 
-    switch (p_data[0]) {
+    uint8_t command=p_data[0];
+    if(command!=EPD_CMD_WRITE_IMAGE && command!=0x44 && command!=0x45 && command!=0x42 &&
+       afe_picture_active(&picture,uptime_seconds())) return;
+    switch (command) {
         case 0x43: {
-            if(length!=7) return;
+            if(length!=7 || p_epd->config.model_id!=SSD1619_420_BWR) return;
             uint32_t utc=afe_u32(p_data+1);
             int16_t offset=(int16_t)(p_data[5]+256u*p_data[6]);
             if(utc<946684800 || utc>4102444799u || offset < -840 || offset>840) return;
@@ -259,16 +273,18 @@ static void epd_service_on_write(ble_epd_t* p_epd, uint8_t* p_data, uint16_t len
         }
         case 0x42: {
             uint32_t values[]={lifetime.total,lifetime.day==timestamp()/86400 ? lifetime.daily : 0,last_duration_ticks};
-            uint8_t out[16]={0x42,1,last_page,(uint8_t)(low_supply | (EPD_Faulted()<<1))};
+            uint8_t page=p_epd->config.display_mode;
+            uint8_t out[16]={0x42,1,page==MODE_INFO && last_page ? last_page : page,
+                (uint8_t)(low_supply | (EPD_Faulted()<<1) | (clock_synced<<2) | ((page==MODE_INFO)<<3))};
             memcpy(out+4,values,sizeof(values));
             ble_epd_string_send(p_epd,out,sizeof(out));
             break;
         }
         case 0x41: {
-            if(length!=20) { profile_ack(p_epd,length>2?p_data[2]:0,-1); break; }
+            if(length!=20) { transaction_ack(p_epd,0x41,length>2?p_data[2]:0,-1); break; }
             int result=afe_store_profile(p_data);
-            if(result) profile_ack(p_epd,p_data[2],result);
-            else pending_id=p_data[2];
+            if(result) transaction_ack(p_epd,0x41,p_data[2],result);
+            else { pending_id=p_data[2]; profile_reply_pending=true; }
             break;
         }
         case EPD_CMD_SET_PINS:
@@ -289,7 +305,51 @@ static void epd_service_on_write(ble_epd_t* p_epd, uint8_t* p_data, uint16_t len
             EPD_GPIO_Init();
             break;
 
+        case 0x44: {
+            if(length<2) break;
+            uint8_t id=p_data[1];
+            if(length==2 && picture.guarded && picture.transaction==id) {
+                picture.guarded=false;
+                if(p_epd->epd && !EPD_Faulted()) p_epd->epd->drv->sleep(p_epd->epd);
+                transaction_ack(p_epd,0x44,id,1);
+                break;
+            }
+            if(length!=6 || p_epd->config.model_id!=SSD1619_420_BWR) {
+                transaction_ack(p_epd,0x44,id,-1);
+                break;
+            }
+            if(EPD_Faulted() || EPD_ReadBusy()) {
+                transaction_ack(p_epd,0x44,id,-2);
+                break;
+            }
+            p_epd->epd=epd_init(SSD1619_420_BWR);
+            picture=(afe_picture_t){.crc=UINT32_MAX,.expected=afe_u32(p_data+2),
+                .touched=uptime_seconds(),.transaction=id,.guarded=true,.failed=EPD_Faulted()};
+            transaction_ack(p_epd,0x44,id,picture.failed ? -2 : 1);
+            break;
+        }
+        case 0x45:
+            if(length!=2) break;
+            if(!afe_picture_complete(&picture,p_data[1],uptime_seconds()) || !p_epd->epd) {
+                if(picture.transaction==p_data[1]) picture.failed=true;
+                transaction_ack(p_epd,0x45,p_data[1],-3);
+                break;
+            }
+            if(EPD_Faulted() || EPD_ReadBusy()) {
+                picture.failed=true;
+                transaction_ack(p_epd,0x45,p_data[1],-2);
+                break;
+            }
+            picture.guarded=false;
+            lifetime.frame_valid=false;
+            p_epd->epd->drv->refresh(p_epd->epd);
+            p_epd->epd->drv->sleep(p_epd->epd);
+            if(!EPD_Faulted()) epd_update_display_mode(p_epd, MODE_PICTURE);
+            transaction_ack(p_epd,0x45,p_data[1],EPD_Faulted() ? -2 : 1);
+            break;
+
         case EPD_CMD_INIT:
+            picture.guarded=false;
             p_epd->epd = epd_init((epd_model_id_t)(length > 1 ? p_data[1] : p_epd->config.model_id));
             if (p_epd->epd->id != p_epd->config.model_id) {
                 p_epd->config.model_id = p_epd->epd->id;
@@ -318,6 +378,7 @@ static void epd_service_on_write(ble_epd_t* p_epd, uint8_t* p_data, uint16_t len
             break;
 
         case EPD_CMD_REFRESH:
+            if(picture.guarded) break;
             lifetime.frame_valid=false;
             epd_update_display_mode(p_epd, MODE_PICTURE);
             if (p_epd->epd) p_epd->epd->drv->refresh(p_epd->epd);
@@ -354,8 +415,12 @@ static void epd_service_on_write(ble_epd_t* p_epd, uint8_t* p_data, uint16_t len
         case EPD_CMD_WRITE_IMAGE: {
             if (length < 3) return;
 
-            lifetime.frame_valid=false;
-            epd_update_display_mode(p_epd, MODE_PICTURE);
+            if(picture.guarded) {
+                if(!afe_picture_packet(&picture,p_data[1],uptime_seconds())) break;
+            } else {
+                lifetime.frame_valid=false;
+                epd_update_display_mode(p_epd, MODE_PICTURE);
+            }
             // BIT 0: black/red, BIT 1: begin, BIT 2: rle
             bool black = (p_data[1] & 0x01) == 0;
             bool begin = (p_data[1] & 0x02) != 0;
@@ -369,11 +434,16 @@ static void epd_service_on_write(ble_epd_t* p_epd, uint8_t* p_data, uint16_t len
                 while (src_pos < data_len) {
                     app_feed_wdt();
                     uint32_t out_len = rle_decompress_from(&p_data[2], data_len, &src_pos, rle_out, sizeof(rle_out));
-                    if (out_len == 0) break;
+                    if (out_len == 0) {
+                        picture.failed=true;
+                        break;
+                    }
+                    if(picture.guarded && !afe_picture_bytes(&picture,black,rle_out,out_len)) break;
                     if (p_epd->epd) p_epd->epd->drv->write_ram(p_epd->epd, begin, black, rle_out, (uint16_t)out_len);
                     begin = false;
                 }
             } else {
+                if(picture.guarded && !afe_picture_bytes(&picture,black,&p_data[2],data_len)) break;
                 if (p_epd->epd) p_epd->epd->drv->write_ram(p_epd->epd, begin, black, &p_data[2], data_len);
             }
         } break;
@@ -503,7 +573,7 @@ static uint32_t epd_service_init(ble_epd_t* p_epd) {
     add_char_params.read_access = SEC_OPEN;
 
     VERIFY_SUCCESS(characteristic_add(p_epd->service_handle, &add_char_params, &p_epd->app_ver_handles));
-    uint8_t caps[] = {'A','F','E',1,15};
+    uint8_t caps[] = {'A','F','E',1,31};
     ble_gatts_char_handles_t caps_handles;
     add_char_params.uuid = 0x0004;
     add_char_params.max_len = add_char_params.init_len = sizeof(caps);

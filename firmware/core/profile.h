@@ -8,13 +8,15 @@ typedef union { uint32_t align[5]; uint8_t bytes[20]; } afe_profile_t;
 static inline uint32_t afe_u32(const uint8_t *p) {
     return p[0] | (uint32_t)p[1]<<8 | (uint32_t)p[2]<<16 | (uint32_t)p[3]<<24;
 }
-static inline uint32_t afe_crc(const uint8_t *p,unsigned n) {
-    uint32_t crc=UINT32_MAX;
+static inline uint32_t afe_crc_update(uint32_t crc,const uint8_t *p,unsigned n) {
     while(n--) {
         crc ^= *p++;
         for(unsigned bit=0;bit<8;bit++) crc=(crc>>1)^((0u-(crc&1))&0xedb88320u);
     }
-    return ~crc;
+    return crc;
+}
+static inline uint32_t afe_crc(const uint8_t *p,unsigned n) {
+    return ~afe_crc_update(UINT32_MAX,p,n);
 }
 static inline bool afe_profile_valid(const afe_profile_t *p) {
     const uint8_t *b=p->bytes;

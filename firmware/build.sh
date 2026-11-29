@@ -12,7 +12,8 @@ else
     git -C build/upstream archive "$revision" SDK GUI EPD Keil main.c main.h LICENSE | tar -x -C build
 fi
 cp -R device/. build/
-cp core/time_engine.h core/profile.h core/lifetime.h build/
+cp core/time_engine.h core/profile.h core/lifetime.h core/picture_upload.h build/
+python3 hardware_profiles/generate.py build/hardware_profile.h
 (cd build && patch -s -p1 < ../sdk-config.patch)
 cc -std=c11 -Os -D__HEAP_SIZE=2112 -Ibuild/GUI build/GUI/*.c emulator.c -o build/emulator
 python3 preview.py
@@ -21,3 +22,5 @@ build/test-core
 sha256sum -c tests/screenshots.sha256
 cc -std=c11 -DS112 -Itests/mock -Icore tests/fds.c -o build/test-fds
 build/test-fds
+cc -std=c11 -Wall -Wextra -Werror -Icore -Ibuild tests/picture.c -o build/test-picture
+build/test-picture

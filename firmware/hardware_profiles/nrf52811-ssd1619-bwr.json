@@ -1,0 +1,16 @@
+{
+  "id": "nrf52811-ssd1619-bwr-420",
+  "deviceName": "NRF_EPD_A2BB",
+  "target": "nRF52811",
+  "flashKiB": 192,
+  "ramKiB": 24,
+  "batteryMah": 1100,
+  "panel": {"inches": 4.2, "width": 400, "height": 300, "palette": "BWR", "driver": "SSD1619", "modelId": 2},
+  "legacyVersion": 25,
+  "fullConfiguration": "1413060504030202FF12070100",
+  "miniProgramGpio": "141306050403020712",
+  "upstream": {
+    "buildRevision": "7e3196193997bd6a4644610c41d54a76eff88760",
+    "legacyRevision": "eba22468c44e089d19d51c56cfebb6730cf359b1"
+  }
+}
