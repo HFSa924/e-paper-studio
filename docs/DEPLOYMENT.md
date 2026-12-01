@@ -4,7 +4,7 @@
 
 現有專案使用 GitHub Pages 的 `main` 分支與根目錄。靜態發佈需要根目錄 HTML、`.nojekyll`、`afe.js`、`sw.js`、`version.json`、`studio/` 和 `firmware/hardware_profiles/`。資源相對於專案根目錄，正常路徑為 `/e-paper-studio/`。版本發佈時把 `version.json`、`sw.js` 的 build ID 同步變更。Manifest commit 指向已驗證的程式提交。
 
-在新瀏覽器驗證首頁及預覽、`version.json` 與 `studio/bootstrap.mjs` 的 MIME，以及 Service Worker build。已開啟頁面可於「設備 → 網頁更新」檢查及套用更新，忙碌時會等待。 `?v=0.3.0` 標識要求的版本，此靜態網址服務目前版。 `?nocache=1` 嘗試向網絡讀取。 `?clearcache=1` 清理本程式 Shell 後移除旗標。 `?safe=1` 暫停自動傳送與輪播。 `?debug=1` 開啟診斷。 `?reset=1` 要求確認本機設定重置及備份。
+在新瀏覽器驗證工作台及預覽、`version.json` 與 `studio/bootstrap.mjs` 的 MIME，以及 Service Worker build。可於「設備與維護 → 更新與備份」檢查及套用更新，忙碌時會等待。 `?v=0.3.2` 標識要求的版本，此靜態網址服務目前版。 `?nocache=1` 嘗試向網絡讀取。 `?clearcache=1` 清理本程式 Shell 後移除旗標。 `?safe=1` 暫停自動傳送與輪播。 `?debug=1` 開啟診斷。 `?reset=1` 要求確認本機設定重置及備份。
 
 回退基準為 `stable/v0.2.1`（`bc71bc5`）。保留 `main` 歷史時，以新提交還原上一版的靜態檔案，並替換為新的應用 scope 專用 service worker build。原 V0.2.1 worker 的快取前綴較寬，部署回退時先保持 0.3.0 的 scope 限制。切換時在瀏覽器更新區套用 Shell，或在設備空閒時以 `?clearcache=1&safe=1` 清理。 [穩定基準](https://github.com/HFSa924/e-paper-studio/tree/bc71bc510eab9b1b81ccf5c2c9fa9d13a4ca600c)
 

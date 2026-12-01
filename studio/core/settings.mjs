@@ -1,4 +1,4 @@
-import { clamp } from './automation.mjs';
+import { clamp, MAX_CYCLE_MINUTES, MAX_DWELL, MAX_SEGMENTS } from './automation.mjs';
 
 export const SETTINGS_KEY = 'epaper-studio-v030';
 export const SETTINGS_KEYS = Object.freeze([
@@ -46,7 +46,7 @@ const normalizeOptions = (obj, a, b) =>
 export function entriesFrom(input) {
   if (!Array.isArray(input)) return [];
   const seen = new Set();
-  return input.slice(0, 48).flatMap((entry, index) => {
+  return input.slice(0, MAX_SEGMENTS).flatMap((entry, index) => {
     if (!entry || !Object.hasOwn(PAGE_NAMES, entry.template)) return [];
     const id =
       typeof entry.id === 'string' && /^[\w-]{1,48}$/.test(entry.id) && !seen.has(entry.id)
@@ -61,9 +61,9 @@ export function entriesFrom(input) {
         template: entry.template,
         label: typeof entry.label === 'string' ? entry.label.trim().slice(0, 40) : '',
         enabled: entry.enabled !== false,
-        dwell: clamp(entry.dwell, 1, 180, 5),
-        refresh: clamp(entry.refresh, 1, 180, 5),
-        source: clamp(entry.source, 1, 180, 15),
+        dwell: clamp(entry.dwell, 1, MAX_DWELL, 5),
+        refresh: entry.refresh === null ? null : clamp(entry.refresh, 1, MAX_DWELL, 5),
+        source: entry.source === null ? null : clamp(entry.source, 1, MAX_DWELL, 15),
         when: conditions.includes(entry.when) ? entry.when : 'always',
         theme,
         options: normalizeOptions(entry.options, ['accent', 'language'], {
@@ -119,6 +119,7 @@ export function loadSettings(storage) {
     resume: saved.resume !== false,
     auto: bool(saved.auto, legacy.auto === true || oldRun.run === true),
     rotation: bool(saved.rotation, rotation.rotate18 === true),
+    cycleMinutes: clamp(saved.cycleMinutes, 1, MAX_CYCLE_MINUTES, null),
     shuffle: saved.shuffle === true,
     loop: saved.loop !== false,
     lockLocation: saved.lockLocation === true,

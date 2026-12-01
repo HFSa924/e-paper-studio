@@ -94,7 +94,7 @@ function mixedRuns(v, size, opt = {}) {
           : opt.bold
             ? Math.max(p.latin, 500)
             : p.latin);
-    const fine = themed16() && size <= 19;
+    const fine = themed16() && size <= (r.kind === 'cjk' ? 22 : 19);
     const typeface =
       fine && r.kind === 'cjk'
         ? '"Studio Ink TC","PingFang TC","Microsoft JhengHei","Noto Sans CJK TC",sans-serif'
@@ -137,13 +137,15 @@ function text(s, x, y, size = 14, opt = {}) {
   let xx = x - (opt.align === 'right' ? width : opt.align === 'center' ? width / 2 : 0);
   for (const r of runs) {
     ctx.font = r.f;
+    const onDark = normal && darkAt16(xx + r.w / 2, y - size * 0.45);
+    const whiteOnDark = onDark && (r.fine || opt.whiteOnDark);
     const color =
-      opt.color ||
+      (opt.color === '#ff0000' && whiteOnDark ? '#ffffff' : opt.color) ||
       (normal
         ? ink16(
             xx + r.w / 2,
             y - size * 0.45,
-            opt.red && !(opt.whiteOnDark && darkAt16(xx + r.w / 2, y - size * 0.45)),
+            opt.red && !whiteOnDark,
           )
         : opt.red && redEnabled()
           ? '#ff0000'
@@ -224,6 +226,25 @@ function header(title, d = now()) {
 function foot(s) {
   line(16, 274, 384, 274);
   text(s, 16, 291, themed16() ? 15 : 14, { max: 365 });
+}
+
+function calendarMonthFor(date) {
+  const selected = /^\d{4}-(0[1-9]|1[0-2])$/.test(cfg.calendarMonth)
+    ? new Date(cfg.calendarMonth + '-01T12:00:00')
+    : null;
+  return selected && !isNaN(selected) ? selected : new Date(date.getFullYear(), date.getMonth(), 1, 12);
+}
+
+function holidayOn(date) {
+  if (!cfg.macaoHolidays) return null;
+  const name = StudioCore.macaoHoliday(date.getFullYear(), date.getMonth() + 1, date.getDate());
+  return name ? tr(...name) : null;
+}
+
+function holidayMark(x, y, size = 3) {
+  ctx.fillStyle = redEnabled() ? '#ff0000' : ink16(x, y);
+  ctx.fillRect(x - size * 2, y, size * 1.5, size);
+  ctx.fillRect(x + size / 2, y, size * 1.5, size);
 }
 function box(x, y, w, h, red = false) {
   ctx.strokeStyle = themed16()
@@ -703,11 +724,14 @@ function drawLegacyFrame() {
     foot(tr('時間以最近一次刷新為準', 'TIME AT LAST REFRESH'));
   } else if (cfg.template === 'calendar') {
     header(tr('月曆', 'MONTHLY CALENDAR'), d);
-    let m = /^\d{4}-\d{2}$/.test(cfg.calendarMonth)
-      ? new Date(cfg.calendarMonth + '-01T12:00:00')
-      : new Date(d.getFullYear(), d.getMonth(), 1, 12);
-    if (isNaN(m)) m = new Date(d.getFullYear(), d.getMonth(), 1, 12);
+    const m = calendarMonthFor(d);
     text(`${m.getFullYear()} / ${pad(m.getMonth() + 1)}`, 16, 63, 23, { bold: true });
+    if (cfg.macaoHolidays) {
+      if (StudioCore.hasMacaoHolidays(m.getFullYear())) {
+        holidayMark(224, 54);
+        text(tr('澳門公眾假期', 'Macao public holiday'), 237, 63, 16, { max: 147 });
+      } else text(tr('澳門假期尚未收錄', 'Holiday dates unavailable'), 384, 63, 15, { align: 'right', max: 190 });
+    }
     let days = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate(),
       start = m.getDay();
     for (let j = 0; j < 7; j++)
@@ -715,7 +739,7 @@ function drawLegacyFrame() {
         tr(['日', '一', '二', '三', '四', '五', '六'][j], ['S', 'M', 'T', 'W', 'T', 'F', 'S'][j]),
         42 + j * 52,
         83,
-        12,
+        16,
         { align: 'center', red: j === 0 || j === 6 },
       );
     line(16, 89, 384, 89);
@@ -724,10 +748,13 @@ function drawLegacyFrame() {
         x = 42 + (k % 7) * 52,
         y = 112 + Math.floor(k / 7) * 26,
         today = i === d.getDate() && m.getMonth() === d.getMonth() && m.getFullYear() === d.getFullYear();
+      const holiday = holidayOn(new Date(m.getFullYear(), m.getMonth(), i, 12));
       if (today) box(x - 16, y - 20, 32, 25, true);
-      text(i, x, y, 19, { bold: today, red: today || k % 7 === 0 || k % 7 === 6, align: 'center' });
+      text(i, x, y, 19, { bold: today || !!holiday, red: today || !!holiday, align: 'center' });
+      if (holiday) holidayMark(x, y + 2);
     }
-    text(tr('今日：', 'Today: ') + (lines(value('agenda'))[0] || tr('暫無日程', 'No agenda')), 16, 259, 13, {
+    const agenda = [holidayOn(d), lines(value('agenda'))[0]].filter(Boolean).join(' · ');
+    text(tr('今日 ', 'Today ') + (agenda || tr('暫無日程', 'No agenda')), 16, 265, 15, {
       max: 368,
     });
     foot(wd(d) + ' · ' + dateStr(d));
@@ -1441,18 +1468,25 @@ function drawWeeklyCalendar(date) {
     const top = 45 + i * 33,
       today = dateStr(day) === dateStr(date);
     const items = StudioCore.summarizePersonal(personalRecords, dateStr(day)).agenda;
-    const content =
-      today && dateStr(day) === dateStr(date) ? items[0] || lines(value('agenda'))[0] : items[0];
+    const content = today ? items[0] || lines(value('agenda'))[0] : items[0];
+    const holiday = holidayOn(day);
     line(16, top, 384, top);
     text(day.getMonth() + 1 + '/' + pad(day.getDate()), 16, top + 23, 19, {
       weight: 700,
       red: today,
       max: 73,
     });
+    if (holiday) holidayMark(73, top + 20);
     text(wd(day), 95, top + 23, 17, { max: 100 });
-    text(content || '—', 206, top + 23, 17, { max: 174 });
+    text(holiday || content || '—', 206, top + (holiday && content ? 16 : 23), holiday && content ? 15 : 17, {
+      max: 174, red: !!holiday,
+    });
+    if (holiday && content) text(content, 206, top + 30, 14, { max: 174 });
   }
-  foot(tr('本機日程', 'LOCAL AGENDA'));
+  foot(cfg.macaoHolidays && (StudioCore.hasMacaoHolidays(date.getFullYear()) ||
+    StudioCore.hasMacaoHolidays(monday.getFullYear()))
+    ? tr('本機日程 · 澳門公眾假期', 'LOCAL AGENDA · MACAO HOLIDAYS')
+    : tr('本機日程', 'LOCAL AGENDA'));
 }
 function drawInfo18(d) {
   let w = weather(),
@@ -1505,6 +1539,7 @@ function drawInfo18(d) {
         red: dateStr(a) === dateStr(d),
         whiteOnDark: true,
       });
+      if (holidayOn(a)) holidayMark(x, 232);
     }
     line(16, 239, 384, 239);
     if (cfg.infoWeather) text('濕度 ' + num(w.humidity, '%'), 16, 263, 19, { max: 180 });

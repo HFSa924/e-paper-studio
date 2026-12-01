@@ -3,12 +3,13 @@ import { test } from 'node:test';
 import { AppStore, normalizeError } from '../studio/core/state.mjs';
 import { DeviceSession, decodeNotification } from '../studio/core/device.mjs';
 import { DataSources, PublicHttp, retryAfter } from '../studio/core/providers.mjs';
-import { eligibleAt, nextBoundary, nextClockSlot, Playlist } from '../studio/core/automation.mjs';
+import { eligibleAt, nextBoundary, nextClockSlot, Playlist, timelineLayout } from '../studio/core/automation.mjs';
 import { RefreshQueue, LatencyEstimate, protectionSeconds } from '../studio/core/refresh.mjs';
 import { exportSettings, importSettings, loadSettings, SETTINGS_KEY } from '../studio/core/settings.mjs';
 import { destination, distance, mercator, offsetMercator, kmPerMercatorPixel, scaleBar,
   radarClass, radarClasses, radarInk, flightPage, flightRows, placeMapLabel, radarViewport, radarPeak, satelliteTimes, shortLocation } from '../studio/core/geography.mjs';
 import { parseCsv, parseIcs, summarizePersonal } from '../studio/core/personal.mjs';
+import { hasMacaoHolidays, macaoHoliday, macaoHolidaysInMonth } from '../studio/core/macao-holidays.mjs';
 
 const deferred = () => {
   let resolve;
@@ -72,6 +73,61 @@ test('playlist skips unavailable data, keeps the pending jump and does not alter
   const ctx = { available: ({ id }) => id !== 'radar' };
   assert.equal(playlist.plan(entries, 400000, ctx).entry.id, 'calendar');
   assert.equal(store.state.edit.page, 'weather');
+});
+
+test('a timed playlist preserves duplicate pages, unused time and absolute boundaries after delays', () => {
+  const entries = [
+    { id: 'clock', template: 'info18', enabled: true, dwell: 5 },
+    { id: 'rain-first', template: 'rain17', enabled: true, dwell: 1 },
+    { id: 'flight', template: 'flight17', enabled: true, dwell: 1 },
+    { id: 'rain-later', template: 'rain17', enabled: true, dwell: 1 },
+    { id: 'disabled', template: 'calendar', enabled: false, dwell: 8 },
+  ];
+  const layout = timelineLayout(entries, 15);
+  assert.deepEqual(layout.slots.map(({ start, end }) => [start, end]), [[0,5],[5,6],[6,7],[7,8]]);
+  assert.equal(layout.remaining, 7);
+  const minute = 60000, origin = 50000;
+  const timeline = new Playlist();
+  const at = (offset, context) => timeline.planTimeline(entries, 15, origin + offset * minute, context);
+  assert.equal(at(-1, { ready: false }).entry.id, 'clock');
+  assert.equal(timeline.timelineStart, null);
+  assert.equal(at(0).entry.id, 'clock');
+  assert.equal(at(5 + 1/4).entry.id, 'rain-first');
+  assert.equal(at(5.99).until, origin + 6 * minute);
+  timeline.current = 'rain-first';
+  assert.equal(at(6, { available: () => false }).hold, true);
+  assert.equal(at(7.8).entry.id, 'rain-later');
+  assert.equal(at(8).hold, true);
+  assert.equal(at(15).entry.id, 'clock');
+  assert.equal(at(20).entry.id, 'rain-first');
+  assert.equal(at(20, { loop: false }).ended, true);
+  assert.equal(timeline.planTimeline(entries, 6, origin).invalid, true);
+});
+
+test('manually pausing a timeline freezes its position and jumping starts the chosen segment', () => {
+  const entries = [{ id: 'a', enabled: true, dwell: 5 }, { id: 'b', enabled: true, dwell: 3 }];
+  const timeline = new Playlist();
+  timeline.planTimeline(entries, 8, 0);
+  timeline.setTimelineRunning(false, 120000);
+  timeline.setTimelineRunning(true, 600000);
+  assert.equal(timeline.planTimeline(entries, 8, 600000).until, 780000);
+  timeline.jump(1);
+  assert.equal(timeline.planTimeline(entries, 8, 610000).entry.id, 'b');
+  assert.equal(timeline.due, 790000);
+});
+
+test('Macao public holidays use published civil dates and exclude public-administration days off', () => {
+  for (const year of [2025, 2026, 2027]) {
+    assert.equal(hasMacaoHolidays(year), true);
+    const dates = Array.from({ length: 12 }, (_, month) => macaoHolidaysInMonth(year, month + 1)).flat();
+    assert.equal(dates.length, 20);
+  }
+  assert.deepEqual(macaoHolidaysInMonth(2026, 12).map(({ day }) => day), [8,20,22,24,25]);
+  assert.equal(macaoHoliday(2026, 12, 21), null);
+  assert.equal(macaoHoliday(2026, 12, 31), null);
+  assert.equal(macaoHoliday(2027, 2, 6)[0], '農曆正月初一');
+  assert.equal(macaoHoliday(2027, 2, 9), null);
+  assert.equal(macaoHoliday(2028, 1, 1), null);
 });
 
 test('refresh queue serializes newest work, enforces cooldown, and expires stale jobs', async () => {

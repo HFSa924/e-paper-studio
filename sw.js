@@ -1,6 +1,6 @@
 /* global clients, caches, self */
-const VERSION = '0.3.1';
-const BUILD = 'studio-0.3.1-r1';
+const VERSION = '0.3.2';
+const BUILD = 'studio-0.3.2-r1';
 const scope = new URL(self.registration.scope);
 const namespace = 'epaper-studio-scope:' + encodeURIComponent(scope.href) + ':';
 const cacheName = namespace + BUILD;
@@ -11,6 +11,7 @@ const assets = [
   'studio/base.css',
   'studio/addendum.css',
   'studio/workspace.css',
+  'studio/timeline.css',
   'studio/bootstrap.mjs',
   'studio/core/state.mjs',
   'studio/core/automation.mjs',
@@ -20,6 +21,7 @@ const assets = [
   'studio/core/providers.mjs',
   'studio/core/geography.mjs',
   'studio/core/personal.mjs',
+  'studio/core/macao-holidays.mjs',
   'studio/vendor/qrcode.js',
   'studio/rendering.js',
   'studio/bitmap.js',
@@ -42,6 +44,7 @@ const assets = [
   'studio/personal.js',
   'studio/layout-editor.js',
   'studio/updates.js',
+  'studio/timeline.js',
   'studio/interface.js',
   'studio/fonts/studio-serif-tc.woff2',
   'studio/fonts/studio-ink-tc.woff2',

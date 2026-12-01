@@ -7,6 +7,7 @@ import * as providers from './core/providers.mjs';
 import * as geography from './core/geography.mjs';
 
 import * as personal from './core/personal.mjs';
+import * as macaoHolidays from './core/macao-holidays.mjs';
 
 globalThis.StudioCore = Object.freeze({
   ...state,
@@ -17,6 +18,7 @@ globalThis.StudioCore = Object.freeze({
   ...providers,
   ...geography,
   ...personal,
+  ...macaoHolidays,
 });
 const scripts = [
   './vendor/qrcode.js',
@@ -40,6 +42,7 @@ const scripts = [
   './personal.js',
   './layout-editor.js',
   './updates.js',
+  './timeline.js',
   './interface.js',
 ];
 function load(source) {

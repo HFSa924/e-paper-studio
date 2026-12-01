@@ -2,6 +2,10 @@
 
 資料來源按產品與位置保存獨立狀態。`Retry-After` 可用時採其指示。HTTP 403 及 429 進入各自的冷卻。CORS 或傳輸失敗時可使用配置的 Gateway，明確收到的存取拒絕會保留。網絡中斷時，可用快取會保留擷取時間，超出有效期的資料會標示或跳過。網頁、API 及設備時間各自記錄。
 
+## 澳門公眾假期
+
+應用隨附 2025–2027 年的公眾假期日期，可離線查看。政府表中的公務人員補假及豁免上班日期另列。年份尚未收錄時，月曆會顯示提示。 [2025 年](https://www.gov.mo/zh-hant/public-holidays/year-2025/) · [2026 年](https://www.gov.mo/zh-hant/public-holidays/year-2026/) · [2027 年](https://www.gov.mo/zh-hant/public-holidays/year-2027/)
+
 ## V0.3.1 圖層及影格
 
 珠三角的飛機和降雨雷達使用 Natural Earth 1:10m 區域海岸線。保留珠江口輪廓，標示澳門、香港、深圳及廣州。航班另外標示 MFM、HKG、SZX、CAN，並為同一位置的航班分配各自的編號位置。區域海岸線取自 `ca96624a56bd078437bca8184e78163e5039ad19`，以 0.011° 容差簡化。 [Natural Earth 海岸線](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-coastline/)

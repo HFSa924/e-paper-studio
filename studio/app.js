@@ -12,6 +12,7 @@ const defaults = {
   noteTitle: '今日便箋',
   noteBody: '',
   calendarMonth: '',
+  macaoHolidays: true,
   city: '澳門',
   lat: '22.1987',
   lon: '113.5439',
@@ -603,7 +604,7 @@ const RAW_PATTERNS = ['rawBlackGrid', 'rawRedGrid', 'rawWidthGrid', 'rawText', '
 const NEW_LABS16 = ['edgeAB', 'themeAB', 'edgeDistance', 'fineStroke', 'spatial'];
 function updateZoom16() {
   const el = $('zoomImage16');
-  if (!el || $('display').hidden) return;
+  if (!el || !workspacePanel('display').open) return;
   el.src = canvas.toDataURL();
   el.style.width = W * Number($('zoom16').value || 1) + 'px';
 }
@@ -1142,6 +1143,7 @@ async function performTransfer(auto, retryFrame, spec) {
       recoveryTimePending = false;
       if (!(await synchronizeLegacyRecovery(channel))) return false;
     }
+    if (spec.latestAt && Date.now() >= spec.latestAt) return false;
     const flightBatch = spec.page === 'flight17' && !retryFrame ? flightBatch20(auto ? spec : null) : null;
     frame = retryFrame || renderFrame({ ...spec, flightBatch });
     if (frame && flightBatch) frame.flightDisplay = flightPageLabel20(flightBatch);

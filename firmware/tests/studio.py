@@ -92,9 +92,11 @@ def clear_writes(page):
 
 
 def open_tab(page, name):
-    view = page.evaluate('tab => tabView[tab]', name)
-    page.locator(f'[data-view="{view}"]').click()
-    page.locator(f'[data-tab="{name}"]').click()
+    panel = page.locator(f'[data-panel="{name}"]')
+    if not panel.evaluate('element => element.open'):
+        panel.locator(f'[data-tab="{name}"]').click()
+    if name == 'lab':
+        page.locator('#showLabPreview').click()
 
 
 def asset(page, format):

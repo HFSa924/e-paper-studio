@@ -23,7 +23,7 @@ function setWidgetLayout(layout, selected) {
 }
 
 function paintLayoutEditor(force = false) {
-  if (!layoutLayer || $('templateEditor').hidden || activeView !== 'studio') return;
+  if (!layoutLayer || !workspacePanel('templateEditor').open) return;
   const selected = $('templateWidget').value;
   const key = JSON.stringify([renderCount, selected, currentTemplate.widgets, widgetDrag?.xy]);
   if (!force && key === layoutLastKey) return;

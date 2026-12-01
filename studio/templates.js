@@ -428,7 +428,10 @@ const StudioTemplates = (() => {
                 context.red
                   ? colors.red
                   : ink;
-              paint(d, x + ((n % 7) + 0.5) * cell, yy, Math.min(size, line), cell, 'center');
+              const center = x + ((n % 7) + 0.5) * cell;
+              paint(d, center, yy, Math.min(size, line), cell, 'center');
+              if (context.macaoHolidays && line >= 13 && cell >= 12 && StudioCore.macaoHoliday(year, month, d))
+                context.writeHolidayMark(center, yy + 1, Math.min(3, line * 0.14));
             }
             break;
           }

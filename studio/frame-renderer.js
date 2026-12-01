@@ -90,12 +90,13 @@ function transmit(auto = false, retryFrame = null, spec = queueSpec(previewSelec
     generation = automationGeneration;
   const valid = () =>
     epoch === deviceSession.epoch &&
+    (!spec.latestAt || Date.now() < spec.latestAt) &&
     (auto ? generation === automationGeneration : !!retryFrame || revision === appState.state.edit.revision);
   return refreshQueue.enqueue({
     key: spec.entryId,
     auto,
     label: StudioCore.PAGE_NAMES[spec.page] || spec.page,
-    expires: Date.now() + Math.max(waitSeconds() * 1000 + 25000, 90000),
+    expires: spec.latestAt ?? Date.now() + Math.max(waitSeconds() * 1000 + 25000, 90000),
     valid,
     run: () => performTransfer(auto, retryFrame, spec),
     onError: (error) => status(StudioCore.normalizeError(error, 'TRANSFERRING').message, 'err'),

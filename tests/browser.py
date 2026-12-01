@@ -400,6 +400,150 @@ def test_weather_imagery(browser, url):
     page.wait_for_function("historicalFrame?.provider==='hko' && historicalFrame.observed < rain17.observed")
     context.close()
 
+
+def test_timeline(browser, url):
+    context = browser.new_context(timezone_id='Asia/Macau', service_workers='block',
+                                  viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True)
+    page = context.new_page()
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    mock = BLE_MOCK.replace(
+        "localStorage.setItem('epaper-studio-v01'",
+        "if (!localStorage.getItem('epaper-studio-v01')) localStorage.setItem('epaper-studio-v01'",
+        1,
+    )
+    page.add_init_script('window.mockLegacy=true;' + mock + """
+      if (!localStorage.getItem('epaper-studio-v030')) localStorage.setItem('epaper-studio-v030',
+        JSON.stringify({connectMode:'only',entries:[
+          {id:'start-clock',template:'info18',dwell:5,refresh:null,source:null},
+          {id:'old-calendar',template:'calendar',enabled:false,dwell:4}
+        ]}));
+    """)
+    page.route('https://**/*', lambda route: route.abort())
+    page.clock.set_fixed_time(FIXED_TIME)
+    visit(page, url)
+    assert page.locator('#cycleMinutes').input_value() == '5'
+    page.locator('#homePage').select_option('rain17')
+    page.locator('#addCurrentPage').click()
+    assert page.locator('#previewCard').is_visible() and page.locator('#view-automation').is_visible()
+    page.locator('#cycleMinutes').fill('15')
+    page.locator('#cycleMinutes').press('Tab')
+    for template in ['flight17', 'rain17']:
+        page.locator('#addPlaylistPage').select_option(template)
+        page.locator('#addPlaylistItem').click()
+    layout = page.evaluate("timings().slots.map(({entry,start,end})=>[entry.id,entry.template,start,end])")
+    assert [row[1:] for row in layout] == [
+        ['info18',0,5], ['rain17',5,6], ['flight17',6,7], ['rain17',7,8],
+    ]
+    assert layout[1][0] != layout[3][0]
+    assert '剩餘 7 分鐘' in page.locator('#cycleBalance').inner_text()
+
+    touch = context.new_cdp_session(page)
+    def drag(source, x_end, y_end):
+        box = source.bounding_box()
+        assert box
+        x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+        touch.send('Input.dispatchTouchEvent', {'type':'touchStart', 'touchPoints':[{'x':x, 'y':y}]})
+        for i in range(1,7):
+            touch.send('Input.dispatchTouchEvent', {'type':'touchMove', 'touchPoints':[
+                {'x':x+(x_end-x)*i/6,'y':y+(y_end-y)*i/6},
+            ]})
+        touch.send('Input.dispatchTouchEvent', {'type':'touchEnd', 'touchPoints':[]})
+
+    row = page.locator('#rotationList18 [data-segment]')
+    row.last.scroll_into_view_if_needed()
+    grip = row.nth(2).locator('.segment-grip').bounding_box()
+    assert grip
+    drag(row.last.locator('.segment-grip'), grip['x'] + grip['width']/2, grip['y'] + grip['height']/2)
+    assert page.evaluate("timings().slots[2].entry.id") == layout[3][0]
+    row.nth(2).get_by_role('button', name='向後移 降雨雷達').click()
+    track = page.locator('#timelineTrack')
+    handle = track.locator('.clip-resize').nth(1)
+    handle.scroll_into_view_if_needed()
+    box = handle.bounding_box()
+    width = track.bounding_box()['width']
+    drag(handle, box['x']+box['width']/2+width/15, box['y']+box['height']/2)
+    assert page.evaluate("timings().slots[1].entry.dwell") == 2
+    row.nth(1).locator('input[type=number]').first.fill('1')
+    row.nth(1).locator('input[type=number]').first.press('Tab')
+
+    page.locator('#cycleMinutes').fill('7')
+    page.locator('#cycleMinutes').press('Tab')
+    assert page.locator('#start19').is_disabled()
+    assert '超出總週期 1 分鐘' in page.locator('#cycleBalance').inner_text()
+    page.locator('#cycleMinutes').fill('15')
+    page.locator('#cycleMinutes').press('Tab')
+    page.locator('#fillCycle').click()
+    assert page.evaluate('timings().used') == 15
+    row.last.locator('input[type=number]').first.fill('1')
+    row.last.locator('input[type=number]').first.press('Tab')
+    page.reload()
+    loaded(page)
+    assert page.evaluate("timings().slots.map(({entry})=>entry.id)") == [item[0] for item in layout]
+    assert page.locator('#cycleMinutes').input_value() == '15'
+    assert not page.locator('#inactivePlaylist').evaluate('el=>el.open')
+
+    seed_flight_groups(page)
+    page.evaluate("""() => {
+      opt18.night18=false;
+      const img=blankRaster(376,184), g=img.getContext('2d');
+      g.fillStyle='#00a3e0';g.fillRect(120,40,100,60);
+      rain17={source:'RainViewer',key:rainKey17(),im:img,fetched:Date.now(),observed:Date.now(),coverage:'中心有覆蓋',
+        radar:StudioCore.radarClasses(g.getImageData(0,0,376,184),'rainviewer')};
+      dataManager.seed('rain',rainKey17(),rain17);
+    }""")
+    page.locator('#connect').click()
+    page.wait_for_function('readyDevice()')
+    page.locator('#start19').click()
+    def step(seconds, index, sent):
+        page.clock.set_fixed_time(FIXED_TIME + timedelta(seconds=seconds))
+        page.evaluate("schedulerTick(Date.now())")
+        if index is not None:
+            page.wait_for_function("id => appState.state.screen.requested?.entry===id && !busy", arg=layout[index][0])
+        assert page.evaluate('writes.filter(p=>p[0]===5).length') == sent
+    step(0, 0, 1)
+    step(60, 0, 1)
+    step(300, 1, 2)
+    step(359, 1, 2)
+    step(360, 2, 3)
+    step(420, 3, 4)
+    step(480, 3, 4)
+    step(900, 0, 5)
+    page.evaluate('cooldown=Date.now()+361000')
+    step(1200, 0, 5)
+    seed_flight_groups(page)
+    step(1261, 2, 6)
+    assert page.locator('#homePage').input_value() == 'rain17'
+    assert not errors, errors
+    context.close()
+
+
+def test_macao_calendar(browser, url):
+    context = browser.new_context(timezone_id='Asia/Macau', service_workers='block')
+    page = context.new_page()
+    page.clock.set_fixed_time(datetime(2026, 12, 20, 1, 45, tzinfo=timezone.utc))
+    visit(page, url)
+    page.locator('#homePage').select_option('calendar')
+    page.locator('#openPageEditor').click()
+    assert page.locator('#calendarMonth').is_visible()
+    assert '20 日 澳門特區成立紀念日' in page.locator('#calendarHolidays').inner_text()
+    assert '21 日' not in page.locator('#calendarHolidays').inner_text()
+    assert page.evaluate("document.fonts.check('700 16px \"Studio Ink TC\"','聖誕節')")
+    mark = """theme => {
+      const { image }=renderFrame({page:'calendar',theme});
+      return Array.from(image.data).filter((value,i)=>i%4===1 && value===0).length;
+    }"""
+    on = page.evaluate(mark, 'light')
+    page.locator('#macaoHolidays').uncheck()
+    assert on > page.evaluate(mark, 'light')
+    page.locator('#macaoHolidays').check()
+    page.locator('#calendarMonth').fill('2027-02')
+    assert '6 日 農曆正月初一' in page.locator('#calendarHolidays').inner_text()
+    assert '9 日' not in page.locator('#calendarHolidays').inner_text()
+    page.locator('#calendarMonth').fill('2028-01')
+    assert '尚未收錄' in page.locator('#calendarHolidays').inner_text()
+    context.close()
+
 def test_update(browser, url):
     context = browser.new_context()
     page = context.new_page()
@@ -416,7 +560,7 @@ def test_update(browser, url):
       }
     """)
     assert page.evaluate('safeMode')
-    assert page.locator('#quickStart19').is_disabled()
+    assert page.locator('#start19').is_disabled()
     context.set_offline(True)
     visit(page, url + '?safe=1&v=' + APP_VERSION)
     assert page.locator('#previewCard').is_visible()
@@ -485,6 +629,7 @@ def test_golden(browser, url):
         'info-hybrid': ('info18', 'hybrid'),
         'seven-segment': ('digital18', 'light'),
         'calendar': ('calendar', 'light'),
+        'calendar-macao-dark': ('calendar', 'dark'),
         'weekly': ('weekly','light'),
         'weather': ('weather', 'light'),
         'radar': ('rain17', 'light'),
@@ -499,6 +644,10 @@ def test_golden(browser, url):
     }
     captures = []
     for name, (template, theme) in frames.items():
+        if name == 'calendar-macao-dark':
+            page.evaluate("cfg.calendarMonth='2026-12'")
+        else:
+            page.evaluate("cfg.calendarMonth=''")
         if name == 'flight-next':
             page.evaluate('flightPreviewIndex=1')
         if name == 'radar-hko':
@@ -558,6 +707,8 @@ def main():
         test_session(browser, url)
         test_flight_pages(browser, url)
         test_weather_imagery(browser, url)
+        test_timeline(browser, url)
+        test_macao_calendar(browser, url)
         test_update(browser, url)
         golden = test_golden(browser, url)
         print(json.dumps({
@@ -568,6 +719,8 @@ def main():
             'mock_session': 'passed',
             'flight_groups_with_device_cooldown': 'passed',
             'hko_ranges_history_and_cloud_fallback': 'passed',
+            'timeline_touch_and_ble': 'passed',
+            'macao_public_holidays': 'passed',
             'photo_overlay_worker': 'passed',
             'font_failure_fallback': 'passed',
             'offline_shell_and_scoped_cache_clear': 'passed',

@@ -7,7 +7,7 @@ export class AppStore {
     this.#state = {
       edit: { page: 'info18', revision: 0 },
       preview: null,
-      playback: { enabled: false, current: null, next: null, due: 0, note: '' },
+      playback: { enabled: false, current: null, segment: null, next: null, due: 0, note: '' },
       device: { phase: 'DISCONNECTED', error: null },
       refresh: { phase: 'IDLE', pending: null, until: 0 },
       screen: { requested: null, reported: null },

@@ -4,23 +4,24 @@
     <link rel="icon" href="data:," />
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>E-Paper Studio V0.3.1</title>
+    <title>E-Paper Studio V0.3.2</title>
     <link rel="stylesheet" href="studio/base.css" />
     <link rel="stylesheet" href="studio/addendum.css" />
     <meta name="theme-color" content="#eeeae2" />
     <link rel="stylesheet" href="studio/workspace.css" />
+    <link rel="stylesheet" href="studio/timeline.css" />
   </head>
   <body>
     <div class="studio-shell">
       <aside class="side-rail">
         <div class="brand">
           <span class="brand-icon" aria-hidden="true"></span>
-          <div><strong>E-Paper Studio</strong><small>V0.3.1</small></div>
+          <div><strong>E-Paper Studio</strong><small>V0.3.2</small></div>
         </div>
-        <nav class="primary-nav" aria-label="主要頁面">
-          <button data-view="home" aria-current="page"><span aria-hidden="true">◫</span>首頁</button>
-          <button data-view="studio"><span aria-hidden="true">◩</span>工作室</button>
-          <button data-view="automation"><span aria-hidden="true">◷</span>自動化</button>
+        <nav class="primary-nav" aria-label="工作台捷徑">
+          <button data-view="home" aria-current="location"><span aria-hidden="true">◫</span>預覽</button>
+          <button data-view="studio"><span aria-hidden="true">◩</span>編輯</button>
+          <button data-view="automation"><span aria-hidden="true">◷</span>輪播</button>
           <button data-view="data"><span aria-hidden="true">▤</span>資料</button>
           <button data-view="device"><span aria-hidden="true">◎</span>設備</button>
         </nav>
@@ -36,8 +37,7 @@
       <main class="workspace">
         <header class="workspace-header">
           <div>
-            <h1 id="viewTitle">桌面資訊</h1>
-            <p id="viewDescription">查看墨水屏畫面與更新狀態。</p>
+            <h1>墨水屏工作台</h1>
           </div>
           <div id="connectionSlot"><span class="pill" id="connBadge">● 未連接</span></div>
         </header>
@@ -51,7 +51,7 @@
                     <p>400 × 300 · 黑白紅</p>
                   </div>
                   <label
-                    ><span class="sr-only">選擇預覽頁</span
+                    ><span class="sr-only">選擇墨水屏版面</span
                     ><select id="homePage"></select
                   ></label>
                 </div>
@@ -82,135 +82,125 @@
                 <div id="homeActions" class="home-actions">
                   <button id="connect" class="primary">連接設備</button><button id="sync">同步</button
                   ><button id="send" disabled class="primary">傳送</button
-                  ><button id="quickStart19">開始輪播</button><button id="quickStop19">暫停</button>
+                  ><button id="openPageEditor">編輯版面</button><button id="addCurrentPage">加入輪播</button>
                 </div>
-                <dl class="summary-list">
-                  <div>
-                    <dt>位置</dt>
-                    <dd id="homeLocation">澳門</dd>
+                <div id="runtimeStatus">
+                  <p id="status" class="status" role="status">可先自訂介面，或連接 NRF_EPD_A2BB。</p>
+                  <progress id="progress" max="100" value="0" hidden=""></progress>
+                  <div id="refreshGate" hidden>
+                    <p id="refreshGateText" class="status" role="status"></p>
+                    <div class="row">
+                      <button id="refreshContinue" class="primary grow" disabled>已停止閃爍，繼續</button
+                      ><button id="refreshCancel" class="grow">取消後續步驟</button>
+                    </div>
                   </div>
-                  <div>
-                    <dt>最後同步</dt>
-                    <dd id="homeSync">—</dd>
-                  </div>
-                  <div>
-                    <dt>已送畫面</dt>
-                    <dd id="homeRequested">—</dd>
-                  </div>
-                  <div>
-                    <dt>設備回報</dt>
-                    <dd id="homeReported">—</dd>
-                  </div>
-                  <div>
-                    <dt>下次更新</dt>
-                    <dd id="homeDue">已暫停</dd>
-                  </div>
-                </dl>
-                <div class="source-health">
-                  <h3>資料來源</h3>
-                  <ul id="homeHealth"></ul>
+                  <small id="lastSend" class="sr-only">尚未傳送</small
+                  ><small id="nextSync" class="sr-only">自動同步未開啟</small>
                 </div>
+                <details class="desk-details">
+                  <summary>同步與設備狀態</summary>
+                  <dl class="summary-list">
+                    <div>
+                      <dt>位置</dt>
+                      <dd id="homeLocation">澳門</dd>
+                    </div>
+                    <div>
+                      <dt>最後同步</dt>
+                      <dd id="homeSync">—</dd>
+                    </div>
+                    <div>
+                      <dt>已送畫面</dt>
+                      <dd id="homeRequested">—</dd>
+                    </div>
+                    <div>
+                      <dt>設備回報</dt>
+                      <dd id="homeReported">—</dd>
+                    </div>
+                    <div>
+                      <dt>下次更新</dt>
+                      <dd id="homeDue">已暫停</dd>
+                    </div>
+                  </dl>
+                  <div class="source-health">
+                    <h3>資料來源</h3>
+                    <ul id="homeHealth"></ul>
+                  </div>
+                </details>
               </aside>
             </div>
-            <div id="homePreviewSlot"></div>
           </section>
-          <section id="view-studio" class="main-view" hidden>
-            <div class="studio-grid">
-              <div id="studioPreview"><div id="assetSlot"></div></div>
-              <div class="settings-pane" id="studioControls">
-                <nav class="section-nav" aria-label="工作室設定">
-                  <button data-tab="design">模板</button><button data-tab="templateEditor">版面</button
-                  ><button data-tab="imageEditor">圖片</button><button data-tab="display">字體與顯示</button>
-                </nav>
+          <section id="view-studio" class="main-view">
+            <div class="settings-pane" id="studioControls">
+              <details class="workspace-fold" data-panel="design">
+                <summary data-tab="design">編輯版面 <span id="editPageName"></span></summary>
                 <div class="section control-section" id="design">
-                  <h2>顯示模板</h2>
-                  <div class="templates" id="templates">
-                    <button data-template="info18">資訊模式<small>七段式時鐘・一週日曆・天氣</small></button
-                    ><button data-template="daily">今日總覽<small>日期、天氣及待辦</small></button
-                    ><button data-template="clock">自訂時鐘<small>大字時間、日期</small></button
-                    ><button data-template="calendar">月曆<small>月份及日程提醒</small></button
-                    ><button data-template="weekly">週曆<small>日期及本機日程</small></button
-                    ><button data-template="weather">天氣卡<small>現況及三日預報</small></button
-                    ><button data-template="note">便箋<small>自訂標題與內容</small></button
-                    ><button data-template="image">自訂圖片<small>上傳相片或設計圖</small></button
-                    ><button data-template="offline17">離線時鐘<small>時間、農曆、年度進度</small></button
-                    ><button data-template="solar17">日月天文<small>本地日出日落、月相估算</small></button
-                    ><button data-template="count17">紀念日<small>倒數及經過日數</small></button
-                    ><button data-template="flight17">航班雷達<small>附近航班及方向</small></button
-                    ><button data-template="rain17">降雨雷達<small>歷史影像快照</small></button
-                    ><button data-template="sat17">衛星圖片<small>GPS 自動選區／自訂 HTTPS</small></button
-                    ><button data-template="digital18">七段式大時鐘<small>LED 段碼・本地時間</small></button
-                    ><button data-template="test">硬件測試<small>三色、邊框及方向</small></button>
-                  </div>
-                  <div class="rule"></div>
-                  <h2>資訊時鐘</h2>
-                  <label for="digit18">段碼粗度</label>
-                  <input id="digit18" type="range" min="5" max="12" step="1" />
-                  <div class="form-row">
-                    <label><input id="infoLocation" type="checkbox" />位置</label>
-                    <label><input id="infoLunar" type="checkbox" />農曆</label>
-                    <label><input id="infoWeather" type="checkbox" />天氣及濕度</label>
-                    <label><input id="infoWeek" type="checkbox" />七日小日曆</label>
-                  </div>
-                  <h2>外觀</h2>
-                  <label for="language">顯示語言</label
-                  ><select id="language">
-                    <option value="zh">繁體中文</option>
-                    <option value="en">English</option></select
-                  ><label for="heading">自訂頁首（留空使用預設）</label
-                  ><input id="heading" maxlength="32" placeholder="MY DESK" /><label for="accent"
-                    >紅色強調</label
-                  ><select id="accent">
-                    <option value="yes">使用紅色</option>
-                    <option value="no">純黑白</option></select
-                  ><label for="imageFile">自訂圖片（選擇後切換至圖片模板）</label
-                  ><input type="file" id="imageFile" accept="image/png,image/jpeg,image/webp" />
-                  <div class="two">
-                    <div>
-                      <label for="imageFit">圖片縮放</label
-                      ><select id="imageFit">
-                        <option value="contain">完整顯示（留白）</option>
-                        <option value="cover">填滿（中心裁切）</option>
-                        <option value="stretch">拉伸填滿</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label for="imageRotation">旋轉</label
-                      ><select id="imageRotation">
-                        <option value="auto">自動選擇方向</option>
-                        <option value="0">0°</option>
-                        <option value="90">90°</option>
-                        <option value="180">180°</option>
-                        <option value="270">270°</option>
-                      </select>
+                  <div data-page-settings="info18 digital18">
+                    <label for="digit18">段碼粗度</label>
+                    <input id="digit18" type="range" min="5" max="12" step="1" />
+                    <div class="form-row">
+                      <label><input id="infoLocation" type="checkbox" />位置</label>
+                      <label><input id="infoLunar" type="checkbox" />農曆</label>
+                      <label><input id="infoWeather" type="checkbox" />天氣及濕度</label>
+                      <label><input id="infoWeek" type="checkbox" />七日小日曆</label>
                     </div>
                   </div>
-                  <button id="rotatePhoto" type="button">順時針旋轉 90°</button>
-                  <p id="imageInfo" class="note">尚未選擇圖片</p>
-                  <p class="note">
-                    文字採用原生 400×300 像素、清晰字體及黑白紅量化；PNG
-                    與實際傳輸使用相同像素。圖片只保留於本次頁面。
-                  </p>
-                  <details class="studio-tools">
-                    <summary>編譯及匯出位圖</summary>
-                    <label for="assetFormat">匯出格式</label>
-                    <select id="assetFormat">
-                      <option value="png">PNG 預覽</option>
-                      <option value="bmp">BMP</option>
-                      <option value="raw">RAW BIN（黑 → 紅）</option>
-                      <option value="black">Black plane BIN</option>
-                      <option value="red">Red plane BIN</option>
-                      <option value="packed">Packed 2-bit</option>
-                      <option value="rle">RLE 位圖</option>
-                      <option value="c">C Array 標頭</option>
-                      <option value="json">JSON metadata</option>
-                    </select>
-                    <div class="tools-actions"><button id="assetDownload">下載當前畫面</button></div>
-                    <p id="assetStatus" class="note" role="status"></p>
+                  <div data-page-settings="calendar">
+                    <label for="calendarMonth">顯示月份（留空跟隨本月）</label>
+                    <input type="month" id="calendarMonth" />
+                    <p id="calendarHolidays" class="note" aria-live="polite"></p>
+                  </div>
+                  <label data-page-settings="calendar weekly info18">
+                    <input type="checkbox" id="macaoHolidays" /> 標記澳門公眾假期
+                  </label>
+                  <div class="row page-tools">
+                    <button id="editPageDetails" hidden></button>
+                    <button id="goPreview">返回預覽</button>
+                    <button id="pageEditorSend" class="primary" disabled>傳送此版面</button>
+                  </div>
+                  <details class="workspace-details">
+                    <summary>版面外觀</summary>
+                    <label for="language">顯示語言</label
+                    ><select id="language">
+                      <option value="zh">繁體中文</option>
+                      <option value="en">English</option></select
+                    ><label for="heading">自訂頁首（留空使用預設）</label
+                    ><input id="heading" maxlength="32" placeholder="MY DESK" /><label for="accent"
+                      >紅色強調</label
+                    ><select id="accent">
+                      <option value="yes">使用紅色</option>
+                      <option value="no">純黑白</option></select>
                   </details>
-                  <button id="png" class="grow">匯出 PNG</button>
+                  <div data-page-settings="image">
+                    <label for="imageFile">自訂圖片</label
+                    ><input type="file" id="imageFile" accept="image/png,image/jpeg,image/webp" />
+                    <div class="two">
+                      <div>
+                        <label for="imageFit">圖片縮放</label
+                        ><select id="imageFit">
+                          <option value="contain">完整顯示（留白）</option>
+                          <option value="cover">填滿（中心裁切）</option>
+                          <option value="stretch">拉伸填滿</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label for="imageRotation">旋轉</label
+                        ><select id="imageRotation">
+                          <option value="auto">自動選擇方向</option>
+                          <option value="0">0°</option>
+                          <option value="90">90°</option>
+                          <option value="180">180°</option>
+                          <option value="270">270°</option>
+                        </select>
+                      </div>
+                    </div>
+                    <button id="rotatePhoto" type="button">順時針旋轉 90°</button>
+                    <p id="imageInfo" class="note">尚未選擇圖片</p>
+                  </div>
                 </div>
-                <div class="section studio-tools" id="templateEditor" hidden>
+              </details>
+              <details class="workspace-fold" data-panel="templateEditor">
+                <summary data-tab="templateEditor">圖元與自訂模板</summary>
+                <div class="section studio-tools" id="templateEditor">
                   <h2>變數模板</h2>
                   <label for="templateType">模板</label
                   ><select id="templateType"></select>
@@ -248,7 +238,10 @@
                     <button id="templateJsonApply">套用 JSON</button>
                   </details>
                 </div>
-                <div class="section display-controls" id="display" hidden>
+              </details>
+              <details class="workspace-fold" data-panel="display">
+                <summary data-tab="display">字體、主題與顯示</summary>
+                <div class="section display-controls" id="display">
                   <div class="eyebrow">DISPLAY ENGINE / 16</div>
                   <h2>主題與區域補償</h2>
                   <label>顯示主題（實體墨水屏）</label
@@ -418,31 +411,77 @@
                   ><input id="import16" type="file" accept="application/json,.json" />
                   <p id="displayStatus16" class="note" role="status"></p>
                   <p class="note">
-                    本頁調整即時生效並保存；安全區及刷新設定仍於原有分頁管理。硬件測試與相片不套用顯示主題。
+                    調整即時反映在上方預覽。安全區及刷新保護可在「設備與維護」調整。
                   </p>
                 </div>
-                <section class="section control-section" id="imageEditor" hidden="">
+              </details>
+              <details class="workspace-fold" data-panel="imageEditor">
+                <summary data-tab="imageEditor">圖片編輯</summary>
+                <section class="section control-section" id="imageEditor">
                   <h2>圖片工作室</h2>
                 </section>
-              </div>
+              </details>
+              <details class="studio-tools workspace-fold">
+                <summary>編譯及匯出位圖</summary>
+                <label for="assetFormat">匯出格式</label>
+                <select id="assetFormat">
+                  <option value="png">PNG 預覽</option>
+                  <option value="bmp">BMP</option>
+                  <option value="raw">RAW BIN（黑 → 紅）</option>
+                  <option value="black">Black plane BIN</option>
+                  <option value="red">Red plane BIN</option>
+                  <option value="packed">Packed 2-bit</option>
+                  <option value="rle">RLE 位圖</option>
+                  <option value="c">C Array 標頭</option>
+                  <option value="json">JSON metadata</option>
+                </select>
+                <div class="tools-actions"><button id="assetDownload">下載當前畫面</button></div>
+                <p id="assetStatus" class="note" role="status"></p>
+                <button id="png" class="grow">匯出 PNG</button>
+              </details>
             </div>
           </section>
-          <section id="view-automation" class="main-view" hidden>
-            <div class="columns">
-              <section class="control-section">
-                <h2>播放清單</h2>
-                <p id="rotationStatus18"></p>
-                <div class="form-row" id="playlistOptions"></div>
-                <div id="rotationList18"></div>
-                <div class="row">
-                  <select id="addPlaylistPage" aria-label="新增頁面"></select
-                  ><button id="addPlaylistItem">新增</button>
+          <section id="view-automation" class="main-view">
+            <section class="timeline-panel" aria-labelledby="timelineHeading">
+              <div class="timeline-heading">
+                <div>
+                  <h2 id="timelineHeading">輪播時間軸</h2>
+                  <p id="rotationStatus18" class="note"></p>
                 </div>
-                <div class="row">
-                  <button id="prevPage">上一頁</button><button id="nextPage">下一頁</button
-                  ><button id="start19" class="primary">開始</button><button id="stop19">暫停</button>
-                </div>
-              </section>
+                <button type="button" id="start19" class="primary">開始輪播</button>
+                <button type="button" id="stop19" hidden>暫停輪播</button>
+              </div>
+              <div class="timeline-controls">
+                <label for="cycleMinutes">總週期</label>
+                <input id="cycleMinutes" type="number" min="1" inputmode="numeric" />
+                <span>分鐘</span>
+                <output id="cycleSummary" aria-live="polite"></output>
+              </div>
+              <div id="timelineViewport" class="timeline-viewport" aria-label="可橫向捲動的輪播時間軸">
+                <div id="timelineRuler" class="timeline-ruler" aria-hidden="true"></div>
+                <div id="timelineTrack" class="timeline-track"></div>
+              </div>
+              <div class="timeline-balance">
+                <p id="cycleBalance" class="note" role="status"></p>
+                <button id="fillCycle" type="button" hidden>用末段填滿</button>
+              </div>
+              <p class="note timeline-help">拖曳片段排序，拉右邊調整分鐘數。</p>
+              <div class="row timeline-add">
+                <select id="addPlaylistPage" aria-label="新增版面"></select>
+                <button id="addPlaylistItem" type="button">加入一段</button>
+              </div>
+              <div id="rotationList18" class="timeline-list"></div>
+              <div class="row timeline-playback">
+                <button id="prevPage" type="button">上一段</button>
+                <button id="nextPage" type="button">下一段</button>
+              </div>
+              <details class="workspace-details" id="inactivePlaylist" hidden>
+                <summary>未使用的版面</summary>
+                <div id="inactivePlaylistItems" class="row"></div>
+              </details>
+            </section>
+            <details class="workspace-fold advanced-automation">
+              <summary>輪播、更新與重連進階設定</summary>
               <div id="automaticControls">
                 <section class="control-section" id="scheduleSettings">
                   <h2>更新與重連</h2>
@@ -473,7 +512,7 @@
                       <option value="2">2 分鐘</option>
                       <option value="5">5 分鐘（建議）</option>
                     </select></label
-                  ><label><input id="shufflePlaylist" type="checkbox" /> 隨機播放</label>
+                  ><label><input id="shufflePlaylist" type="checkbox" /> 隨機播放（關閉時依時間軸順序）</label>
                   <label><input id="loopPlaylist" type="checkbox" /> 循環播放</label>
                 </section>
                 <div class="section" id="recovery17">
@@ -517,15 +556,14 @@
                   ><label><input id="smartResume" type="checkbox" /> 重連後繼續輪播</label>
                 </section>
               </div>
-            </div>
+            </details>
           </section>
-          <section id="view-data" class="main-view" hidden>
+          <section id="view-data" class="main-view">
+            <h2>資料與位置</h2>
             <div class="settings-pane" id="dataControls">
-              <nav class="section-nav" aria-label="資料設定">
-                <button data-tab="sources">來源與位置</button><button data-tab="live17">地理圖層</button
-                ><button data-tab="content">個人資料</button>
-              </nav>
-              <div class="section" id="sources" hidden>
+            <details class="workspace-fold" data-panel="sources">
+              <summary data-tab="sources">天氣、資料來源與位置</summary>
+              <div class="section" id="sources">
                 <h2>天氣與外部資料</h2>
                 <details class="workspace-details">
                   <summary>定位偏好</summary>
@@ -596,7 +634,10 @@
                 <div class="status" id="sourceStatus">尚未擷取資料</div>
                 <div id="sourceSummary" class="source-summary" role="status">資料源：準備擷取</div>
               </div>
-              <div class="section" id="live17" hidden>
+            </details>
+            <details class="workspace-fold" data-panel="live17">
+              <summary data-tab="live17">雷達、雲圖、航班與天文</summary>
+              <div class="section" id="live17">
                 <div class="eyebrow">LIVE EXPLORER / 17</div>
                 <h2>位置與動態資料</h2>
                 <label>位置模式</label>
@@ -731,7 +772,10 @@
                 ><input id="worldZone17" placeholder="Europe/London" />
                 <p class="note">日月計算為近似模型；日期及時間依手機系統。世界時鐘使用瀏覽器時區資料。</p>
               </div>
-              <div class="section" id="content" hidden>
+            </details>
+            <details class="workspace-fold" data-panel="content">
+              <summary data-tab="content">日程、待辦與便箋</summary>
+              <div class="section" id="content">
                 <h2>個人內容</h2>
                 <label for="agenda">日程（每行一項，可用「09:30 會議」格式）</label
                 ><textarea id="agenda" rows="4" placeholder="09:30 會議"></textarea
@@ -740,22 +784,20 @@
                 ><label for="noteTitle">便箋標題</label><input id="noteTitle" maxlength="30" /><label
                   for="noteBody"
                   >便箋內容</label
-                ><textarea id="noteBody" rows="5"></textarea
-                ><label for="calendarMonth">月曆顯示月份（留空跟隨本月）</label
-                ><input type="month" id="calendarMonth" />
+                ><textarea id="noteBody" rows="5"></textarea>
                 <p class="note">
                   設定即時更新預覽並儲存在此瀏覽器。日程是本地清單；如需外部日曆，可使用下方 JSON 介面。
                 </p>
               </div>
+            </details>
             </div>
           </section>
-          <section id="view-device" class="main-view" hidden>
+          <section id="view-device" class="main-view">
+            <h2>設備與維護</h2>
             <div class="settings-pane" id="deviceControls">
-              <nav class="section-nav" aria-label="設備設定">
-                <button data-tab="device">設備概況</button><button data-tab="lab">Display Lab</button
-                ><button data-tab="updates">更新與備份</button><button data-tab="developer">進階</button>
-              </nav>
-              <div class="section control-section" id="device" hidden>
+            <details class="workspace-fold" data-panel="device">
+              <summary data-tab="device">設備資訊與原生模式</summary>
+              <div class="section control-section" id="device">
                 <h2>設備資訊</h2>
                 <div class="meta">
                   <div>設備<b id="devName">—</b></div>
@@ -853,7 +895,10 @@
                   <div id="refreshSummary" class="note" role="status"></div>
                 </details>
               </div>
-              <div class="section" id="lab" hidden>
+            </details>
+            <details class="workspace-fold" data-panel="lab">
+              <summary data-tab="lab">Display Lab</summary>
+              <div class="section" id="lab">
                 <div class="eyebrow">DISPLAY CALIBRATION / LAB</div>
                 <h2>顯示校準實驗室</h2>
                 <details id="labComparison" class="studio-tools" open>
@@ -896,7 +941,8 @@
                   </div>
                   <p id="labPresetStatus" class="note" role="status"></p>
                 </details>
-                <div id="labPreviewSlot"></div>
+                <button data-template="test" type="button">基本硬件測試</button>
+                <button id="showLabPreview" type="button">在工作台查看測試畫面</button>
                 <p class="note">
                   固定原生 400 × 300 px。以下測試不依賴天氣
                   API；前景自動同步在測試期間暫停，不修改設備驅動或韌體。
@@ -1125,7 +1171,10 @@
                 </div>
                 <p id="labSaved" class="status" role="status"></p>
               </div>
-              <div class="section studio-tools" id="developer" hidden>
+            </details>
+            <details class="workspace-fold" data-panel="developer">
+              <summary data-tab="developer">傳輸與開發者設定</summary>
+              <div class="section studio-tools" id="developer">
                 <h2>設備開發工具</h2>
                 <p id="devCompatibility" class="note" role="status"></p>
                 <details open>
@@ -1190,13 +1239,16 @@
                   <p class="note" id="devActionStatus" role="status"></p>
                 </details>
               </div>
-              <section class="section control-section" id="updates" hidden="">
+            </details>
+            <details class="workspace-fold" data-panel="updates">
+              <summary data-tab="updates">更新與備份</summary>
+              <section class="section control-section" id="updates">
                 <h2>更新與備份</h2>
                 <div>
                   <dl class="summary-list">
                     <div>
                       <dt>目前版本</dt>
-                      <dd id="updateCurrent">V0.3.1</dd>
+                      <dd id="updateCurrent">V0.3.2</dd>
                     </div>
                     <div>
                       <dt>最新版本</dt>
@@ -1233,21 +1285,9 @@
                   <ul id="browserFeatures"></ul>
                 </div>
               </section>
+            </details>
             </div>
           </section>
-        </div>
-        <div id="runtimeStatus">
-          <p id="status" class="status" role="status">可先自訂介面，或連接 NRF_EPD_A2BB。</p>
-          <progress id="progress" max="100" value="0" hidden=""></progress>
-          <div id="refreshGate" hidden>
-            <p id="refreshGateText" class="status" role="status"></p>
-            <div class="row">
-              <button id="refreshContinue" class="primary grow" disabled>已停止閃爍，繼續</button
-              ><button id="refreshCancel" class="grow">取消後續步驟</button>
-            </div>
-          </div>
-          <small id="lastSend" class="sr-only">尚未傳送</small
-          ><small id="nextSync" class="sr-only">自動同步未開啟</small>
         </div>
       </main>
     </div>

@@ -17,6 +17,7 @@ let reconnectFailures = 0,
   automationGeneration = 0;
 let currentAutoJob = null,
   automaticDue = 0,
+  timelineTarget = null,
   nextWakeProbe = 0,
   lastPrefetch = 0;
 let lastPlaybackNote = '',
@@ -224,8 +225,11 @@ function setRun19(enabled, rotation = preferences.rotation) {
     status('安全模式已停用自動傳送及輪播。');
     return;
   }
+  const wasRotating = preferences.auto && preferences.rotation;
   preferences.auto = !!enabled;
   preferences.rotation = !!rotation;
+  const willRotate = preferences.auto && preferences.rotation;
+  if (wasRotating !== willRotate) playlist.setTimelineRunning(willRotate, Date.now());
   cfg.auto = preferences.auto;
   opt18.rotate18 = preferences.rotation;
   if (enabled) {
@@ -235,6 +239,7 @@ function setRun19(enabled, rotation = preferences.rotation) {
   }
   automationGeneration++;
   automaticDue = 0;
+  timelineTarget = null;
   armedRecovery = false;
   recoveryTimePending = false;
   refreshQueue.cancelPending((job) => job.auto);
@@ -252,9 +257,11 @@ function queueSpec(page, entry) {
   return { page, options: entry?.options ?? {}, theme: entry?.theme ?? '', entryId: entry?.id || page };
 }
 
-function automaticDeadline(time, page, entry) {
-  if (entry) return StudioCore.nextBoundary(time, entry.refresh);
-  if (cfg.scheduleMode === 'times') return StudioCore.nextClockSlot(time, cfg.scheduleTimes);
+function automaticDeadline(time, page, entry, slotEnd = 0) {
+  if (slotEnd)
+    return entry?.refresh ? Math.min(slotEnd, StudioCore.nextBoundary(time, entry.refresh)) : slotEnd;
+  if (entry?.refresh) return StudioCore.nextBoundary(time, entry.refresh);
+  if (['times', 'daily'].includes(cfg.scheduleMode)) return StudioCore.nextClockSlot(time, cfg.scheduleTimes);
   if (['info18', 'clock', 'digital18', 'offline17'].includes(page))
     return StudioCore.nextBoundary(time, Number(opt18.minute18) || 5);
   return StudioCore.nextBoundary(time, Number(cfg.interval) || 30);
@@ -301,29 +308,41 @@ function schedulerTick(time) {
   const enabled = !safeMode && preferences.auto && !nativeHold17;
   const night = opt18.night18 && (new Date(time).getHours() >= 23 || new Date(time).getHours() < 7);
   const rotating = enabled && preferences.rotation && !night && !isDiagnostic();
+  const fixedCycle = rotating && preferences.cycleMinutes !== null;
   let proposed = null,
-    nextEntry = null;
+    nextEntry = null,
+    plan = null;
   if (rotating) {
-    const plan = playlist.plan(preferences.entries, time, {
+    const context = {
       rain: validRadarCondition(time),
-      available: (entry) => usable17(entry.template, time) && (entry.template !== 'image' || !!photo),
+      available: (entry) => !studioPrivateTemplate(entry.template) &&
+        usable17(entry.template, time) && (entry.template !== 'image' || !!photo),
       shuffle: preferences.shuffle,
       loop: preferences.loop,
-    });
-    proposed = plan.entry;
-    nextEntry = plan.next || plan.prefetch.find((entry) => entry.id !== proposed?.id);
+    };
+    plan = fixedCycle
+      ? playlist.planTimeline(preferences.entries, preferences.cycleMinutes, time, { ...context, ready: readyDevice() })
+      : playlist.plan(preferences.entries, time, context);
     if (plan.ended) {
+      if (fixedCycle) playlist.reset();
       setRun19(false, true);
       return;
     }
+    proposed = plan.entry;
+    nextEntry = plan.next || plan.prefetch.find((entry) => entry.id !== proposed?.id);
     if (time - lastPrefetch >= 4000 && (playlist.due - time <= latency.lead() || !proposed)) {
       lastPrefetch = time;
       for (const entry of plan.prefetch) void fetchPage21(entry.template, { interval: entry.source });
       if (preferences.entries.some((entry) => entry.enabled && entry.when === 'rain'))
         void fetchPage21('rain17');
     }
-    if (plan.changed && proposed && readyDevice() && !busy && !currentAutoJob && time >= cooldown)
+    if (!fixedCycle && plan.changed && proposed && readyDevice() && !busy && !currentAutoJob && time >= cooldown)
       automaticDue = 0;
+  }
+  const target = fixedCycle ? plan.key + ':' + (proposed?.id || (plan.hold ? 'hold' : 'fallback')) : null;
+  if (timelineTarget !== target) {
+    timelineTarget = target;
+    automaticDue = 0;
   }
   const desired =
     night && enabled
@@ -331,8 +350,9 @@ function schedulerTick(time) {
       : proposed
         ? queueSpec(proposed.template, proposed)
         : rotating
-          ? queueSpec('info18')
+          ? plan.hold ? null : queueSpec('info18')
           : queueSpec(armedRecovery && !usable17(page, time) ? 'offline17' : page);
+  if (fixedCycle && desired) desired.latestAt = plan.until;
   if (
     desired &&
     (enabled || armedRecovery) &&
@@ -360,13 +380,16 @@ function schedulerTick(time) {
     currentAutoJob = job;
     void job
       .then((sent) => {
-        if (generation !== automationGeneration) return;
+        if (generation !== automationGeneration || target !== timelineTarget) return;
         armedRecovery = false;
         const done = Date.now();
-        if (sent && proposed && (playlist.current !== proposed.id || time >= playlist.due || playlist.step))
-          playlist.activate(proposed, done);
+        if (sent && proposed) {
+          if (fixedCycle) playlist.current = proposed.id;
+          else if (playlist.current !== proposed.id || time >= playlist.due || playlist.step)
+            playlist.activate(proposed, done);
+        }
         automaticDue = sent
-          ? automaticDeadline(done, desired.page, proposed)
+          ? automaticDeadline(done, desired.page, proposed, desired.latestAt)
           : Math.max(cooldown, done + 15000);
       })
       .finally(() => {
@@ -380,22 +403,25 @@ function schedulerTick(time) {
       ? '設備原生模式'
       : !enabled && !armedRecovery
         ? '已暫停'
-        : !readyDevice()
+        : plan?.invalid
+          ? '請調整輪播時間軸'
+          : !readyDevice()
           ? '等待設備'
           : cooldown > time
             ? '面板保護中'
             : !desired
-              ? '等候有效頁面'
+              ? plan?.scheduled ? '等候版面資料或播放條件' : '保留末段畫面'
               : night
                 ? '夜間資訊時鐘'
                 : currentAutoJob
                   ? '傳送中'
                   : proposed?.label || StudioCore.PAGE_NAMES[desired.page] || '準備中';
   let due = automaticDue || 0;
-  if (rotating && playlist.due > 0) due = due ? Math.min(due, playlist.due) : playlist.due;
+  if (rotating && !plan?.invalid && playlist.due > 0) due = due ? Math.min(due, playlist.due) : playlist.due;
   appState.update('playback', {
     enabled,
     current: playlist.current,
+    segment: fixedCycle ? plan.scheduled?.id ?? null : playlist.current,
     next: nextEntry?.id || null,
     due: enabled || armedRecovery ? Math.max(due, cooldown) : 0,
     note: lastPlaybackNote,

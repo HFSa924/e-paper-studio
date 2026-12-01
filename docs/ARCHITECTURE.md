@@ -14,7 +14,8 @@
 |來源擷取、快取及過期|`studio/core/providers.mjs`、`studio/source-products.js`、IndexedDB|
 |地理投影、分類及原生 BWR|`studio/core/geography.mjs`、`studio/geo-views.js`、`studio/rendering.js`|
 |版面、資料綁定及圖層|`studio/templates.js`、`studio/layout-editor.js`、`studio/image-editor.js`|
-|五頁導覽與版本／快取|`studio/interface.js`、`studio/updates.js`、`sw.js`|
+|同頁工作台、時間軸操作與版本／快取|`studio/interface.js`、`studio/timeline.js`、`studio/updates.js`、`sw.js`|
+|澳門公眾假期|`studio/core/macao-holidays.mjs`、`studio/presentation.js`|
 
 ```mermaid
 flowchart LR
@@ -29,5 +30,7 @@ flowchart LR
 ```
 
 自動化以絕對分鐘邊界或本地時刻計算下一次工作。歷史渲染及寫入耗時用於預抓資料。畫面到期且裝置就緒後才生成。回到前景時計算目前工作，過期畫面直接失效。Legacy 裝置只提供寫入結果及本機保護倒數。AFE 圖片交易有完成回覆。
+
+時間軸根據啟播時間與總週期定位段落。每段有獨立 ID，重用同一版面時保留順序與長度。新段落預設在進入時刷新一次，資料更新由各自來源處理。從舊版帶來的輪播保留既有設定；選定總週期或用新版按鈕開始後採用固定時間軸。手動暫停會保留位置，切回前景會捨棄已到期段落。
 
 內建資訊頁沿用設備校準過的圖元。地圖、雷達與衛星先產生各自的原生點陣，再與文字及向量疊合。照片獨立量化，註記與 QR 保持硬邊像素。相同位面可送往預覽、編譯器或 BLE。 [像素與傳輸](BLE_PROTOCOL.md)

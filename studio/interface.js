@@ -1,71 +1,60 @@
 'use strict';
 
-const titles = {
-  home: ['桌面資訊', '查看墨水屏畫面與更新狀態。'],
-  studio: ['工作室', '設計 400 × 300 墨水屏畫面。'],
-  automation: ['自動化', '管理播放清單、更新時刻和重連。'],
-  data: ['資料中心', '管理定位、資料來源與個人內容。'],
-  device: ['設備', '查看設備能力、校準屏幕及管理更新。'],
+const workspaceContext = {
+  daily: ['content', '編輯日程與待辦'],
+  weekly: ['content', '編輯週曆日程'],
+  note: ['content', '編輯便箋'],
+  weather: ['sources', '設定天氣與位置'],
+  rain17: ['live17', '設定降雨雷達'],
+  sat17: ['live17', '設定衛星雲圖'],
+  flight17: ['live17', '設定航班雷達'],
+  solar17: ['live17', '設定天文資料'],
+  count17: ['live17', '設定紀念日'],
+  variable: ['templateEditor', '編輯自訂模板'],
+  image: ['imageEditor', '開啟圖片編輯'],
 };
-const tabView = {
-  design: 'studio',
-  templateEditor: 'studio',
-  display: 'studio',
-  imageEditor: 'studio',
-  sources: 'data',
-  live17: 'data',
-  content: 'data',
-  lab: 'device',
-  device: 'device',
-  developer: 'device',
-  updates: 'device',
-};
-let activeView = 'home';
-const activeTab = { studio: 'design', data: 'sources', device: 'device' };
+
 const changeText = (id, value) => {
   const element = $(id);
   if (element && element.textContent !== value) element.textContent = value;
 };
 
-function navigate(view) {
-  if (!Object.hasOwn(titles, view)) return;
-  activeView = view;
-  for (const item of document.querySelectorAll('.main-view')) item.hidden = item.id !== 'view-' + view;
-  for (const button of document.querySelectorAll('[data-view]')) {
-    if (button.dataset.view === view) button.setAttribute('aria-current', 'page');
-    else button.removeAttribute('aria-current');
-  }
-  changeText('viewTitle', titles[view][0]);
-  changeText('viewDescription', titles[view][1]);
-  const panel = $('previewCard');
-  if (view === 'home') $('homePreviewSlot').previousElementSibling.prepend(panel);
-  if (view === 'studio') $('studioPreview').prepend(panel);
-  if (view !== 'device' && cfg.template === 'lab') {
-    setTemplate(previousTemplate || 'info18');
-  }
-  if (view === 'studio' || view === 'data' || view === 'device') openTab(activeTab[view], false);
-  if (window.scrollY > 0) window.scrollTo(0, 0);
-  updateUI();
+function workspacePanel(id) {
+  return $(id)?.closest('[data-panel]');
 }
 
-function openTab(tab, switchView = true) {
-  const view = tabView[tab];
-  if (!view) return;
-  activeTab[view] = tab;
-  if (switchView && activeView !== view) navigate(view);
-  for (const el of document.querySelectorAll('#view-' + view + ' .section')) el.hidden = el.id !== tab;
-  for (const el of document.querySelectorAll('#view-' + view + ' [data-tab]'))
-    el.classList.toggle('active', el.dataset.tab === tab);
+function navigate(view, scroll = true) {
+  const target = $('view-' + view);
+  if (!target) return;
+  for (const button of document.querySelectorAll('[data-view]')) {
+    if (button.dataset.view === view) button.setAttribute('aria-current', 'location');
+    else button.removeAttribute('aria-current');
+  }
+  if (view === 'studio' && !workspacePanel('design').open) openTab('design', false);
+  if (scroll) {
+    if (view === 'home') window.scrollTo(0, 0);
+    else target.scrollIntoView({ block: 'start' });
+  }
+}
+
+function openTab(tab, scroll = true) {
+  const panel = workspacePanel(tab);
+  if (!panel) return;
+  panel.open = true;
+  if (scroll) panel.scrollIntoView({ block: 'start' });
+}
+
+function onPanelOpen(tab) {
   if (tab === 'templateEditor') {
     refreshTemplateFields();
-    paintLayoutEditor();
+    paintLayoutEditor(true);
   }
   if (tab === 'display') {
     fillDisplay16();
     updateZoom16();
   }
   if (tab === 'updates') updateManagerUI();
-  if (tab === 'lab') $('labPreviewSlot').append($('previewCard'));
+  updateUI();
 }
 
 function enterLab() {
@@ -73,16 +62,57 @@ function enterLab() {
     previousTemplate = cfg.template;
     draftProfile = { ...activeProfile };
   }
-  openTab('lab');
   setTemplate('lab');
-  $('labPreviewSlot')?.append($('previewCard'));
   updateLab();
+  navigate('home');
 }
 
-function exitLab(tab = 'design') {
-  if (cfg.template === 'lab') setTemplate(previousTemplate || 'info18');
-  if (tab === 'home') navigate('home');
-  else openTab(tab);
+function exitLab() {
+  if (cfg.template === 'lab' || cfg.template === 'test') setTemplate(previousTemplate || 'info18');
+  openTab('design');
+}
+
+let editorPageShown = null;
+let holidaySummaryKey = '';
+function updateWorkspaceEditor(page) {
+  if (page !== editorPageShown) {
+    editorPageShown = page;
+    changeText('editPageName', StudioCore.PAGE_NAMES[page] || '設備測試');
+    for (const element of document.querySelectorAll('[data-page-settings]'))
+      element.hidden = !element.dataset.pageSettings.split(' ').includes(page);
+    const [panel, label] = workspaceContext[page] || [];
+    const details = $('editPageDetails');
+    details.hidden = !panel;
+    if (panel) {
+      details.textContent = label;
+      details.onclick = () => openTab(panel);
+    }
+  }
+  if (page !== 'calendar') return;
+  const month = calendarMonthFor(now());
+  const key = dateStr(month).slice(0, 7) + cfg.macaoHolidays + cfg.language;
+  if (key === holidaySummaryKey) return;
+  holidaySummaryKey = key;
+  const summary = $('calendarHolidays');
+  if (!cfg.macaoHolidays) {
+    summary.replaceChildren();
+    return;
+  }
+  const year = month.getFullYear();
+  if (!StudioCore.hasMacaoHolidays(year)) {
+    changeText('calendarHolidays', year + ' 年的澳門假期尚未收錄。');
+    return;
+  }
+  const holidays = StudioCore.macaoHolidaysInMonth(year, month.getMonth() + 1);
+  const source = document.createElement('a');
+  source.href = StudioCore.macaoHolidaySource(year);
+  source.textContent = '澳門政府假期表';
+  source.target = '_blank';
+  source.rel = 'noopener';
+  summary.replaceChildren(
+    holidays.length ? holidays.map(({ day, name }) => day + ' 日 ' + name[cfg.language === 'en' ? 1 : 0]).join('、') : '本月無公眾假期。',
+    ' ', source,
+  );
 }
 
 function choosePreview(page) {
@@ -134,13 +164,13 @@ function updateUI() {
   $('send').disabled =
     !ready || busy || !!refreshQueue.pending || (currentPage === 'variable' && templateRenderError);
   changeText('send', refreshQueue.pending ? '已排隊' : '傳送');
-  $('labSend').disabled = $('send').disabled;
+  $('labSend').disabled = $('pageEditorSend').disabled = $('send').disabled;
   $('calendarReset').disabled = !ready || locked;
   $('nativeClock').disabled = !ready || locked;
   $('sync').disabled = fetching;
   $('progress').hidden = !busy || !runInfo;
   afeUI(ready, locked);
-  if (activeView === 'device' || activeTab.device === 'developer') developerUI(connected, locked);
+  if (workspacePanel('developer').open) developerUI(connected, locked);
   else {
     $('devReboot').disabled = true;
     $('devFactory').disabled = true;
@@ -174,12 +204,15 @@ function updateUI() {
     'previewLabel',
     '本機預覽 · ' + (StudioCore.PAGE_NAMES[lastPreviewPage || currentPage] || '測試圖'),
   );
-  if ($('homePage').value !== currentPage && Object.hasOwn(StudioCore.PAGE_NAMES, currentPage))
-    $('homePage').value = currentPage;
+  const selectedPage = Object.hasOwn(StudioCore.PAGE_NAMES, currentPage) ? currentPage : '';
+  if ($('homePage').value !== selectedPage) $('homePage').value = selectedPage;
+  $('addCurrentPage').disabled = !selectedPage || studioPrivateTemplate(currentPage) ||
+    preferences.entries.length >= StudioCore.MAX_SEGMENTS;
+  updateWorkspaceEditor(currentPage);
   const flightBatch = currentPage === 'flight17' ? flightBatch20() : null;
   $('flightPager').hidden = !(flightBatch?.pages > 1);
   if (flightBatch) changeText('flightPageText', flightPageLabel20(flightBatch));
-  const entry = preferences.entries.find((item) => item.id === state.playback.current);
+  const entry = preferences.entries.find((item) => item.id === state.playback.segment);
   const nextEntry = preferences.entries.find((item) => item.id === state.playback.next);
   changeText(
     'rotationStatus18',
@@ -191,9 +224,7 @@ function updateUI() {
       .filter(Boolean)
       .join(' · '),
   );
-  for (const id of ['quickStart19', 'start19'])
-    $(id).disabled = safeMode || (state.playback.enabled && preferences.rotation);
-  for (const id of ['quickStop19', 'stop19']) $(id).disabled = !preferences.auto || safeMode;
+  updateTimelineControls();
   for (const [key, name] of Object.entries(sourceLabels)) {
     const source = state.sources[key],
       fetched = productFor(key)?.fetched;
@@ -203,7 +234,7 @@ function updateUI() {
       value = '過期快取 · ' + stamp17(fetched);
     changeText('home-health-' + key, value);
   }
-  if (activeView === 'device' || gate) {
+  if (workspacePanel('device').open || workspacePanel('lab').open || gate) {
     const key = [
       cooldown > Date.now() ? Math.ceil((cooldown - Date.now()) / 1000) : 0,
       refreshLog.total,
@@ -219,7 +250,7 @@ function updateUI() {
       refreshUI();
     }
   }
-  if (activeView === 'studio' && activeTab.studio === 'templateEditor') paintLayoutEditor();
+  if (workspacePanel('templateEditor').open) paintLayoutEditor();
 }
 
 function selectElement(options, value, handler) {
@@ -233,164 +264,12 @@ function selectElement(options, value, handler) {
 function automationChanged({ reset = false } = {}) {
   if (reset) playlist.reset();
   automaticDue = 0;
+  timelineTarget = null;
   automationGeneration++;
   refreshQueue.cancelPending((job) => job.auto);
   saveAutomation();
   foregroundLoop.wake();
 }
-function movePlaylist(from, to) {
-  const array = preferences.entries;
-  if (from < 0 || to < 0 || from >= array.length || to >= array.length || from === to) return;
-  const [item] = array.splice(from, 1);
-  array.splice(to, 0, item);
-  playlistUI();
-  automationChanged();
-}
-
-function playlistUI() {
-  const root = $('rotationList18');
-  root.replaceChildren();
-  preferences.entries.forEach((entry, index) => {
-    const item = document.createElement('div'),
-      row = document.createElement('div');
-    item.className = 'playlist-item';
-    row.className = 'row';
-    item.dataset.entry = entry.id;
-    const check = document.createElement('input');
-    check.type = 'checkbox';
-    check.checked = entry.enabled;
-    check.setAttribute('aria-label', '啟用 ' + StudioCore.PAGE_NAMES[entry.template]);
-    check.onchange = () => {
-      entry.enabled = check.checked;
-      automationChanged();
-    };
-    const name = document.createElement('strong');
-    name.textContent = entry.label || StudioCore.PAGE_NAMES[entry.template];
-    name.draggable = true;
-    name.ondragstart = (event) => event.dataTransfer.setData('text/plain', entry.id);
-    item.ondragover = (event) => event.preventDefault();
-    item.ondrop = (event) => {
-      event.preventDefault();
-      movePlaylist(
-        preferences.entries.findIndex((source) => source.id === event.dataTransfer.getData('text/plain')),
-        index,
-      );
-    };
-    const button = (text, handler, disabled = false) => {
-      const b = document.createElement('button');
-      b.textContent = text;
-      b.disabled = disabled;
-      b.onclick = handler;
-      return b;
-    };
-    row.append(
-      check,
-      name,
-      button('↑', () => movePlaylist(index, index - 1), index === 0),
-      button('↓', () => movePlaylist(index, index + 1), index === preferences.entries.length - 1),
-    );
-    const details = document.createElement('details'),
-      summary = document.createElement('summary'),
-      grid = document.createElement('div');
-    summary.textContent = entry.dwell + ' 分停留 · ' + entry.refresh + ' 分更新';
-    grid.className = 'form-row';
-    function addControl(title, input) {
-      const label = document.createElement('label');
-      label.textContent = title;
-      label.append(input);
-      grid.append(label);
-    }
-    for (const [key, title] of [
-      ['dwell', '停留（分）'],
-      ['refresh', '刷新週期（分）'],
-      ['source', '資料週期（分）'],
-    ]) {
-      const input = document.createElement('input');
-      input.type = 'number';
-      input.min = '1';
-      input.max = '180';
-      input.value = entry[key];
-      input.onchange = () => {
-        entry[key] = StudioCore.clamp(input.value, 1, 180, 5);
-        input.value = entry[key];
-        summary.textContent = entry.dwell + ' 分停留 · ' + entry.refresh + ' 分更新';
-        automationChanged();
-      };
-      addControl(title, input);
-    }
-    const label = document.createElement('input');
-    label.maxLength = 40;
-    label.value = entry.label;
-    label.onchange = () => {
-      entry.label = label.value.trim();
-      name.textContent = entry.label || StudioCore.PAGE_NAMES[entry.template];
-      automationChanged();
-    };
-    addControl('自訂名稱', label);
-    addControl(
-      '屏幕主題',
-      selectElement(
-        [
-          ['', '沿用模板'],
-          ['light', '淺色'],
-          ['dark', '深色'],
-          ['hybrid', '混合'],
-        ],
-        entry.theme,
-        (value) => {
-          entry.theme = value;
-          automationChanged();
-        },
-      ),
-    );
-    addControl(
-      '播放條件',
-      selectElement(
-        [
-          ['always', '不限'],
-          ['day', '日間'],
-          ['night', '夜間'],
-          ['weekday', '工作日'],
-          ['weekend', '週末'],
-          ['rain', '已確認覆蓋的雷達有回波'],
-        ],
-        entry.when,
-        (value) => {
-          entry.when = value;
-          automationChanged();
-        },
-      ),
-    );
-    addControl(
-      '顏色',
-      selectElement(
-        [
-          ['', '沿用模板'],
-          ['yes', '黑白紅'],
-          ['no', '黑白'],
-        ],
-        entry.options.accent || '',
-        (value) => {
-          if (value) entry.options.accent = value;
-          else delete entry.options.accent;
-          automationChanged();
-        },
-      ),
-    );
-    details.append(
-      summary,
-      grid,
-      button('從清單移除', () => {
-        preferences.entries.splice(index, 1);
-        playlistUI();
-        automationChanged();
-      }),
-    );
-    item.append(row, details);
-    root.append(item);
-  });
-}
-
 function bindPreferences() {
   const controls = {
     consoleTheme: 'theme',
@@ -450,38 +329,15 @@ function bindPreferences() {
   };
   const entries = Object.entries(StudioCore.PAGE_NAMES);
   $('addPlaylistPage').replaceChildren(...entries.map(([id, name]) => new Option(name, id)));
-  $('homePage').replaceChildren(...entries.map(([id, name]) => new Option(name, id)));
-  $('homePage').onchange = () => choosePreview($('homePage').value);
-  $('addPlaylistItem').onclick = () => {
-    if (preferences.entries.length >= 48) return;
-    const id = 'page-' + (crypto.randomUUID?.() || Date.now().toString(36));
-    preferences.entries.push({
-      id,
-      template: $('addPlaylistPage').value,
-      enabled: true,
-      label: '',
-      dwell: 5,
-      refresh: 5,
-      source: 15,
-      when: 'always',
-      theme: '',
-      options: {},
-    });
-    playlistUI();
-    automationChanged();
+  const diagnostic = new Option('設備測試', '');
+  diagnostic.disabled = true;
+  $('homePage').replaceChildren(diagnostic, ...entries.map(([id, name]) => new Option(name, id)));
+  $('homePage').onchange = () => setTemplate($('homePage').value);
+  $('addCurrentPage').onclick = () => {
+    addTimelineSegment(previewSelection || cfg.template);
+    navigate('automation');
   };
-  playlistUI();
-  for (const id of ['quickStart19', 'start19']) $(id).onclick = () => setRun19(true, true);
-  for (const id of ['quickStop19', 'stop19']) $(id).onclick = () => setRun19(false);
-  for (const [key, id] of [
-    [-1, 'prevPage'],
-    [1, 'nextPage'],
-  ])
-    $(id).onclick = () => {
-      playlist.jump(key);
-      automaticDue = 0;
-      foregroundLoop.wake();
-    };
+  bindTimeline();
   for (const key of Object.keys(OPT17)) {
     const e = $(key);
     if (!e) continue;
@@ -562,7 +418,7 @@ function bindPreferences() {
     ['satFetch17', 'sat17'],
   ])
     $(id).onclick = () => {
-      choosePreview(page);
+      setTemplate(page);
       void syncData17(page);
     };
   $('rainFrame17').onchange = () => selectRadarFrame(Number($('rainFrame17').value));
@@ -605,13 +461,25 @@ function bindPreferences() {
 
 function bindNavigation() {
   for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => navigate(b.dataset.view);
-  for (const b of document.querySelectorAll('[data-tab]'))
-    b.onclick = () => (b.dataset.tab === 'lab' ? enterLab() : exitLab(b.dataset.tab));
+  for (const panel of document.querySelectorAll('[data-panel]'))
+    panel.addEventListener('toggle', () => {
+      if (panel.open) onPanelOpen(panel.dataset.panel);
+    });
   for (const b of document.querySelectorAll('[data-template]'))
-    b.onclick = () => setTemplate(b.dataset.template);
-  $('labBack').onclick = () => {
-    exitLab();
-    navigate('studio');
+    b.onclick = () => {
+      if (!isDiagnostic()) previousTemplate = cfg.template;
+      setTemplate(b.dataset.template);
+      navigate('home');
+    };
+  $('showLabPreview').onclick = enterLab;
+  $('labBack').onclick = exitLab;
+  $('goPreview').onclick = () => navigate('home');
+  $('openPageEditor').onclick = () => openTab(
+    { variable: 'templateEditor', image: 'imageEditor' }[previewSelection || cfg.template] || 'design',
+  );
+  $('pageEditorSend').onclick = () => {
+    navigate('home');
+    void syncAndSend();
   };
   for (const [id, className] of [
     ['pixelToggle', 'pixels'],
@@ -670,13 +538,12 @@ async function startStudio() {
   bindPersonal();
   bindLayoutEditor();
   bindUpdateManager();
-  $('assetSlot').append($('assetFormat').closest('details'), $('png'));
   bindNavigation();
   appState.subscribe(() => updateUI());
   cfg.auto = preferences.auto;
   appState.update('location', { label: cfg.city, key: key17() });
   setTemplate(cfg.template);
-  navigate(urlFlags.get('debug') === '1' ? 'device' : 'home');
+  navigate(urlFlags.get('debug') === '1' ? 'device' : 'home', false);
   if (urlFlags.get('debug') === '1') openTab('developer');
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {

@@ -167,7 +167,9 @@ function drawBoundTemplate(time) {
     ...templateData(time),
     red: redEnabled(),
     scale: profile().scale,
+    macaoHolidays: cfg.macaoHolidays,
     writeText: text,
+    writeHolidayMark: holidayMark,
     writeClock(value, x, y, width, height, color) {
       const gap = width * 0.022,
         colon = width * 0.11;
