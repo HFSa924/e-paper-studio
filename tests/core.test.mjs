@@ -7,7 +7,7 @@ import { eligibleAt, nextBoundary, nextClockSlot, Playlist } from '../studio/cor
 import { RefreshQueue, LatencyEstimate, protectionSeconds } from '../studio/core/refresh.mjs';
 import { exportSettings, importSettings, loadSettings, SETTINGS_KEY } from '../studio/core/settings.mjs';
 import { destination, distance, mercator, offsetMercator, kmPerMercatorPixel, scaleBar,
-  radarClass, radarClasses, radarInk } from '../studio/core/geography.mjs';
+  radarClass, radarClasses, radarInk, flightPage, flightRows, placeMapLabel, radarViewport, radarPeak, satelliteTimes, shortLocation } from '../studio/core/geography.mjs';
 import { parseCsv, parseIcs, summarizePersonal } from '../studio/core/personal.mjs';
 
 const deferred = () => {
@@ -212,4 +212,48 @@ test('local personal data imports valid dates and does not execute markup', () =
   const summary = summarizePersonal([...csv, ...ics], '2026-11-29');
   assert.ok(summary.agenda.some(line => line.includes('Meeting, room A')));
   assert.ok(summary.agenda.some(line => line.includes('Test')));
+});
+
+
+test('crowded aircraft callouts and list rows remain separate in every group', () => {
+  const fleet = Array.from({length: 10}, (_, i) => ({id:i + 1}));
+  assert.deepEqual(flightPage(fleet, 0).flights.map((q) => q.id), [1, 2, 3, 4]);
+  assert.deepEqual(flightPage(fleet, 1).flights.map((q) => q.id), [5, 6, 7, 8]);
+  assert.deepEqual(flightPage(fleet, 2).flights.map((q) => q.id), [9, 10]);
+  const rows = flightRows(10);
+  const tops = rows.map((r) => r.y);
+  assert.deepEqual(tops, [62, 114, 166, 218]);
+  for (const [i, row] of rows.entries()) {
+    assert.ok(row.y + row.h <= 274);
+    assert.ok(row.baselines[2] <= row.y + row.h - 3);
+    if (i) assert.ok(row.baselines[0] - rows[i - 1].baselines[2] >= 20);
+  }
+  const occupied = [[2, 178, 84, 205], [193, 2, 214, 24], [101, 96, 115, 110]];
+  const viewport = { w:216, h:206 };
+  for (let i = 0; i < 4; i++) {
+    const box = placeMapLabel([108,103], [26,20], viewport, occupied, true);
+    assert.ok(box, 'all four co-located aircraft get a badge');
+    const [l,t,r,b] = box;
+    assert.ok(l >= 2 && t >= 2 && r <= 214 && b <= 204);
+    assert.ok(occupied.every(([ol,ot,or,ob]) => r + 2 <= ol || l >= or + 2 || b + 2 <= ot || t >= ob + 2));
+    occupied.push(box);
+  }
+  assert.equal(shortLocation('珠海市 · 香洲區 · 橫琴粵澳深度合作區 · 橫琴鎮'), '珠海 · 橫琴');
+});
+
+test('HKO resampling retains tiny echoes and keeps the display inside the source bounds', () => {
+  const pixels = new Uint8Array(32 * 32 * 4);
+  pixels.set([0,200,250,255], (31 * 32 + 30) * 4);
+  const raster = radarClasses({width:32, height:32, data:pixels}, 'hko', 8);
+  assert.deepEqual([raster.width, raster.height, raster.totals[1]], [8, 8, 1]);
+  const source = { n:23.45, s:21.14, w:112.92, e:115.42 };
+  const view = radarViewport(source, [22.19,113.54], 252, 184);
+  for (const key of ['n','e']) assert.ok(view[key] <= source[key] + 0.000001);
+  for (const key of ['s','w']) assert.ok(view[key] >= source[key] - 0.000001);
+  assert.equal(radarPeak(raster, source, source, 7, 7, 8, 8), 1);
+  const now = Date.UTC(2026, 11, 1, 16, 51);
+  const times = satelliteTimes(now);
+  assert.equal(times.length, 5);
+  assert.ok(times.every((time, index) => time % 600000 === 0 && (!index || time < times[index - 1])));
+  assert.ok(times.at(-1) < now - 3 * 3600000 && times.at(-1) > now - 6 * 3600000);
 });

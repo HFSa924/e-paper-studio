@@ -1,4 +1,4 @@
-# E-Paper Studio V0.3.0
+# E-Paper Studio V0.3.1
 
 E-Paper Studio 是 400 × 300 黑白紅墨水屏的個人桌面資訊系統。網頁負責畫面編輯與資料同步。相容的 AFE 研究韌體可在 MCU 本地計時、顯示快取及輪播。原廠 EPD-nRF5 0x19 支援圖片傳輸和原生時鐘、日曆模式。
 

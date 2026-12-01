@@ -4,48 +4,48 @@ function cv20(w, h) {
   c.height = h;
   return c;
 }
-function bounds20(a, b, dx, dy) {
-  return { w: b - dx, e: b + dx, s: a - dy, n: a + dy };
-}
 function projection20(bounds, w, h) {
   return (lat, lon) => [
     ((lon - bounds.w) / (bounds.e - bounds.w)) * w,
     ((bounds.n - lat) / (bounds.n - bounds.s)) * h,
   ];
 }
-function flightView20() {
-  let [a, b] = coords17(),
-    r = +opt17.radius17 || 100;
-  let z = Math.max(
-    2,
-    Math.min(10, Math.floor(Math.log2((40075 * Math.cos((a * Math.PI) / 180) * 216) / (512 * r)))),
+function flightView20([lat, lon], range) {
+  const w = 216,
+    h = 206;
+  const regionalContext = range >= 90 && range <= 150 && lat >= 21.9 && lat <= 23 && lon >= 113 && lon <= 115;
+  const viewRadius = Math.max(range * 1.08, regionalContext ? 155 : 0);
+  const z = Math.max(
+    1,
+    Math.min(13, Math.log2((40075.0167 * Math.cos((lat * Math.PI) / 180) * (h / 2)) / (256 * viewRadius))),
   );
-  let [x, y] = merc17(a, b, z),
-    s = 256 * 2 ** z,
-    inv = (p) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * p) / s))) * 180) / Math.PI;
-  let x0 = x - 108,
-    y0 = y - 108;
+  const [x, y] = merc17(lat, lon, z);
+  const world = 256 * 2 ** z;
+  const inverse = (position) =>
+    (Math.atan(Math.sinh(Math.PI * (1 - (2 * position) / world))) * 180) / Math.PI;
   return {
     z,
-    x0,
-    y0,
-    w: 216,
-    h: 216,
-    project: (lat, lon) => {
-      let [xx, yy] = merc17(lat, lon, z);
-      return [((xx - x + s * 1.5) % s) - s / 2 + 108, yy - y + 108];
+    w,
+    h,
+    project: (a, b) => StudioCore.offsetMercator(a, b, z, x, y, w, h),
+    bounds: {
+      w: ((x - w / 2) / world) * 360 - 180,
+      e: ((x + w / 2) / world) * 360 - 180,
+      n: inverse(y - h / 2),
+      s: inverse(y + h / 2),
     },
-    bounds: { w: (x0 / s) * 360 - 180, e: ((x0 + 216) / s) * 360 - 180, n: inv(y0), s: inv(y0 + 216) },
   };
 }
-function vec20(g, project, w, h) {
+function vec20(g, project, w, h, bounds) {
   g.save();
   g.beginPath();
   g.rect(0, 0, w, h);
   g.clip();
   g.strokeStyle = '#000';
   g.lineWidth = 1.6;
-  for (let path of NE20) {
+  const paths =
+    bounds && bounds.w >= 108 && bounds.e <= 120 && bounds.s >= 18 && bounds.n <= 27 ? PRD_COASTLINE : NE20;
+  for (const path of paths) {
     g.beginPath();
     let prev = null;
     for (let [lon, lat] of path) {
@@ -98,63 +98,25 @@ function grid20(g, b, p, w, h) {
   g.setLineDash([]);
   g.restore();
 }
-async function getMap20() {
-  if (!geo20.map) return;
-  const v = flightView20(),
-    key = flightKey17();
-  if (map20?.key === key || mapPending20 === key) return;
-  mapPending20 = key;
-  try {
-    let c = cv20(216, 216),
-      g = c.getContext('2d'),
-      n = 2 ** v.z,
-      jobs = [];
-    for (let tx = Math.floor(v.x0 / 256); tx <= Math.floor((v.x0 + 215) / 256); tx++)
-      for (let ty = Math.floor(v.y0 / 256); ty <= Math.floor((v.y0 + 215) / 256); ty++) {
-        if (ty < 0 || ty >= n) continue;
-        jobs.push(
-          loadImage17(`https://tile.openstreetmap.org/${v.z}/${((tx % n) + n) % n}/${ty}.png`).then((im) =>
-            g.drawImage(im, tx * 256 - v.x0, ty * 256 - v.y0),
-          ),
-        );
-      }
-    await Promise.all(jobs);
-    g.putImageData(StudioRender.classifyMap(g.getImageData(0, 0, 216, 216), 165), 0, 0);
-    if (key === flightKey17()) {
-      map20 = { key, c };
-      requestPreview('flight17');
-      healthSet18('底圖', 'OSM 已載入');
-    }
-  } catch (e) {
-    healthSet18('底圖', 'OSM 不可用；Natural Earth 概略輪廓 ' + e.message);
-  } finally {
-    if (mapPending20 === key) mapPending20 = null;
-  }
-}
 const routeCache = new Map();
 async function routes20(items) {
   await Promise.all(
-    filteredFlights(items)
-      .slice(0, 4)
-      .map(async (q) => {
-        if (
-          !/^[A-Z0-9]{2,8}$/.test(q.name) ||
-          (/^[A-F0-9]{6}$/.test(q.name) && q.name === q.id.toUpperCase())
-        )
-          return;
-        try {
-          let record = routeCache.get(q.name);
-          if (!record || record.expires < Date.now()) {
-            const value = await getJson('https://api.adsbdb.com/v0/callsign/' + q.name);
-            record = { route: value.response?.flightroute, expires: Date.now() + 1800000 };
-            routeCache.set(q.name, record);
-            if (routeCache.size > 64) routeCache.delete(routeCache.keys().next().value);
-          }
-          const r = record.route;
-          q.from = r?.origin?.iata_code || r?.origin?.icao_code;
-          q.to = r?.destination?.iata_code || r?.destination?.icao_code;
-        } catch {}
-      }),
+    items.map(async (q) => {
+      if (!/^[A-Z0-9]{2,8}$/.test(q.name) || (/^[A-F0-9]{6}$/.test(q.name) && q.name === q.id.toUpperCase()))
+        return;
+      try {
+        let record = routeCache.get(q.name);
+        if (!record || record.expires < Date.now()) {
+          const value = await getJson('https://api.adsbdb.com/v0/callsign/' + q.name);
+          record = { route: value.response?.flightroute, expires: Date.now() + 1800000 };
+          routeCache.set(q.name, record);
+          if (routeCache.size > 64) routeCache.delete(routeCache.keys().next().value);
+        }
+        const r = record.route;
+        q.from = r?.origin?.iata_code || r?.origin?.icao_code;
+        q.to = r?.destination?.iata_code || r?.destination?.icao_code;
+      } catch {}
+    }),
   );
 }
 function mapPanel20(g, c, x, y, w, h) {
@@ -187,85 +149,227 @@ function filteredFlights(items) {
     )
     .sort((a, b) => Number(b.id === selected) - Number(a.id === selected) || a.distance - b.distance);
 }
-function drawFlight20(d) {
-  header('航班雷達', d);
-  let f = flight17?.key === flightKey17() ? flight17 : null,
-    v = flightView20(),
-    c = cv20(216, 216),
-    g = c.getContext('2d');
+let flightPreviewIndex = 0;
+const flightCursors20 = new Map();
+
+function flightBatch20(spec = null) {
+  const record = productFor('flight');
+  const key = spec
+    ? JSON.stringify([
+        spec.entryId,
+        flightKey17(),
+        opt17.flightPick17,
+        opt17.flightMin17,
+        opt17.flightHeading17,
+      ])
+    : null;
+  const index = key ? flightCursors20.get(key) || 0 : flightPreviewIndex;
+  return { ...StudioCore.flightPage(filteredFlights(record?.items || []), index), record, key };
+}
+
+function flightPageLabel20(batch) {
+  return batch.total ? `${batch.start + 1}–${batch.start + batch.flights.length} / ${batch.total}` : '0 架';
+}
+
+async function loadVisibleFlightRoutes20(batch = flightBatch20()) {
+  if (!batch.record || !batch.flights.length) return;
+  await routes20(batch.flights);
+  if (flight17 !== batch.record || flight17.key !== flightKey17()) return;
+  cachePut17('flight', batch.record);
+  requestPreview('flight17');
+}
+
+function advanceFlightBatch20(batch, spec) {
+  if (!batch?.key || batch.pages <= 1) return;
+  flightCursors20.delete(batch.key);
+  flightCursors20.set(batch.key, (batch.index + 1) % batch.pages);
+  if (flightCursors20.size > 64) flightCursors20.delete(flightCursors20.keys().next().value);
+  void loadVisibleFlightRoutes20(flightBatch20(spec));
+}
+
+function moveFlightPreview20(delta) {
+  const batch = flightBatch20();
+  flightPreviewIndex = (batch.index + delta + batch.pages) % batch.pages;
+  void loadVisibleFlightRoutes20();
+  requestPreview('flight17');
+  updateUI();
+}
+
+const regionalCities20 = [
+  ['澳門', 22.1987, 113.5439],
+  ['香港', 22.3193, 114.1694],
+  ['深圳', 22.5431, 114.0579],
+  ['廣州', 23.1291, 113.2644],
+];
+const regionalAirports20 = [
+  ['MFM', 22.1496, 113.5921],
+  ['HKG', 22.308, 113.9185],
+  ['SZX', 22.6393, 113.8107],
+  ['CAN', 23.3924, 113.2988],
+];
+const mapCjkFont20 = '700 15px "Studio Ink TC","PingFang TC","Noto Sans CJK TC",sans-serif';
+const mapCodeFont20 = '700 12px "Studio Sans",sans-serif';
+
+function insideMap20([x, y], w, h, margin = 0) {
+  return x >= margin && x < w - margin && y >= margin && y < h - margin;
+}
+
+function plotCenter20(g, x, y) {
   g.fillStyle = '#fff';
-  g.fillRect(0, 0, 216, 216);
-  let osm = geo20.map && map20?.key === flightKey17();
-  if (osm) g.drawImage(map20.c, 0, 0);
-  else vec20(g, v.project, 216, 216);
-  rings21(g, v.project, ...coords17(), 216, 216);
-  g.fillStyle = '#f00';
-  g.fillRect(104, 107, 9, 2);
-  g.fillRect(107, 104, 2, 9);
-  let selected = filteredFlights(f?.items || []).slice(0, 4);
-  let used = [[108, 108]];
-  selected.forEach((q, i) => {
-    let [x, y] = v.project(q.lat, q.lon);
-    if (x < 0 || y < 0 || x > 216 || y > 216) return;
-    let ox = x,
-      oy = y;
-    for (let j = 0; j < 8 && used.some((p) => Math.hypot(x - p[0], y - p[1]) < 19); j++) {
-      x = Math.max(10, Math.min(206, ox + 24 * Math.cos((j * Math.PI) / 4)));
-      y = Math.max(10, Math.min(206, oy + 24 * Math.sin((j * Math.PI) / 4)));
-    }
-    used.push([x, y]);
-    if (finite(q.heading)) {
-      const radians = (q.heading * Math.PI) / 180;
+  g.fillRect(Math.round(x) - 6, Math.round(y) - 6, 13, 13);
+  g.fillStyle = redEnabled() ? '#f00' : '#000';
+  g.fillRect(Math.round(x) - 5, Math.round(y) - 1, 11, 3);
+  g.fillRect(Math.round(x) - 1, Math.round(y) - 5, 3, 11);
+}
+
+function mapOccupancy20(w, h, center) {
+  return [
+    [2, h - 27, 84, h - 1],
+    [w - 23, 2, w - 2, 24],
+    ...(insideMap20(center, w, h) ? [[center[0] - 7, center[1] - 7, center[0] + 7, center[1] + 7]] : []),
+  ];
+}
+
+function mapLeader20(g, [x, y], [l, t, r, b], color = '#000') {
+  g.strokeStyle = color;
+  g.lineWidth = 1.4;
+  g.beginPath();
+  g.moveTo(x, y);
+  g.lineTo(Math.max(l, Math.min(r, x)), Math.max(t, Math.min(b, y)));
+  g.stroke();
+}
+
+function mapPlaces20(g, project, w, h, occupied, airports) {
+  if (!geo20.map) return;
+  const plot = ([name, lat, lon], airport) => {
+    const point = project(lat, lon);
+    if (!insideMap20(point, w, h, 7)) return;
+    const [x, y] = point;
+    g.font = airport ? mapCodeFont20 : mapCjkFont20;
+    g.textAlign = 'left';
+    g.textBaseline = 'alphabetic';
+    const box = StudioCore.placeMapLabel(
+      point,
+      [Math.ceil(g.measureText(name).width) + 5, airport ? 16 : 20],
+      { w, h },
+      occupied,
+    );
+    if (!box) return;
+
+    occupied.push(box);
+    const [l, t, r, b] = box;
+    mapLeader20(g, point, box);
+    g.fillStyle = '#fff';
+    g.fillRect(l, t, r - l, b - t);
+    g.fillStyle = '#000';
+    if (airport) {
+      g.beginPath();
+      g.moveTo(x, y - 3);
+      g.lineTo(x + 3, y);
+      g.lineTo(x, y + 3);
+      g.lineTo(x - 3, y);
+      g.fill();
+    } else g.fillRect(Math.round(x) - 1, Math.round(y) - 1, 3, 3);
+    g.fillText(name, l + 2, b - (airport ? 4 : 5));
+  };
+  regionalCities20.forEach((city) => plot(city, false));
+  if (airports) regionalAirports20.forEach((airport) => plot(airport, true));
+}
+
+function placeAircraft20(g, batch, project, w, h, occupied) {
+  const labels = [];
+  g.save();
+  g.font = '700 14px "Studio Sans",sans-serif';
+  batch.flights.forEach((flight, index) => {
+    const point = project(flight.lat, flight.lon);
+    if (!insideMap20(point, w, h)) return;
+    const rank = String(batch.start + index + 1);
+    const wide = Math.max(21, Math.ceil(g.measureText(rank).width) + 8);
+    const box = StudioCore.placeMapLabel(point, [wide, 20], { w, h }, occupied, true);
+    if (!box) return;
+    occupied.push(box);
+    labels.push({ point, box, rank, heading: flight.heading });
+  });
+  for (const { point, box, heading } of labels) {
+    const [x, y] = point;
+    if (finite(heading)) {
+      const r = (heading * Math.PI) / 180;
+      const vx = Math.sin(r),
+        vy = -Math.cos(r);
       g.strokeStyle = '#000';
       g.lineWidth = 2;
       g.beginPath();
-      g.moveTo(ox, oy);
-      g.lineTo(ox + 18 * Math.sin(radians), oy - 18 * Math.cos(radians));
+      g.moveTo(x, y);
+      g.lineTo(x + 10 * vx, y + 10 * vy);
       g.stroke();
     }
-    if (Math.hypot(x - ox, y - oy) > 3) {
-      g.strokeStyle = '#000';
-      g.lineWidth = 1.5;
-      g.beginPath();
-      g.moveTo(ox, oy);
-      g.lineTo(x, y);
-      g.stroke();
-    }
-    g.fillStyle = i === 0 && redEnabled() ? '#f00' : '#000';
-    g.beginPath();
-    g.arc(Math.max(9, Math.min(207, x)), Math.max(9, Math.min(207, y)), 9, 0, Math.PI * 2);
-    g.fill();
+    mapLeader20(g, point, box);
+    g.fillStyle = '#000';
+    g.fillRect(Math.round(x) - 2, Math.round(y) - 2, 4, 4);
+  }
+  for (const {
+    box: [l, t, r, b],
+    rank,
+  } of labels) {
     g.fillStyle = '#fff';
-    g.font = 'bold 13px sans-serif';
+    g.fillRect(l, t, r - l, b - t);
+    g.strokeStyle = rank === '1' && redEnabled() ? '#f00' : '#000';
+    g.lineWidth = 2;
+    g.strokeRect(l + 1, t + 1, r - l - 2, b - t - 2);
+    g.fillStyle = '#000';
     g.textAlign = 'center';
-    g.fillText(i + 1, Math.max(9, Math.min(207, x)), Math.max(9, Math.min(207, y)) + 4);
-  });
-  scaleMerc21(g, v.z, coords17()[0], 216, 216);
-  mapPanel20(ctx, c, 12, 66, 204, 204);
-  text(cfg.city + ' · ' + opt17.radius17 + 'km', 16, 49, 13, { max: 366 });
-  selected.forEach((q, i) => {
-    let y = 74 + i * 48;
-    text(`${i + 1} ${q.name}`, 237, y, 17, { bold: true, max: 150 });
-    text(`${q.type || '機型 —'} · ${Math.round(q.distance)}km`, 237, y + 17, 13, { max: 150 });
-    text(`${q.from || '—'} > ${q.to || '—'}`, 237, y + 30, 13, { max: 145 });
-    text(num(q.alt, ' m') + ' · ' + num(finite(q.speed) ? q.speed * 3.6 : null, ' km/h'), 237, y + 43, 11, {
-      max: 147,
-    });
-  });
-  if (!selected.length)
-    text(
-      f?.items?.length ? '無符合篩選' : f ? '0 架 · 覆蓋未知' : health18['航班'] || '等候資料',
-      237,
-      103,
-      15,
-      { max: 150 },
-    );
+    g.textBaseline = 'alphabetic';
+    g.fillText(rank, (l + r) / 2, b - 5);
+  }
+  g.restore();
+}
+
+function drawFlight20(d) {
+  header('航班雷達', d);
+  const batch = renderContext.flightBatch || flightBatch20();
+  const f = batch.record;
+  const location = coords17();
+  const range = Number(opt17.radius17) || 100;
+  const v = flightView20(location, range);
+  const c = cv20(v.w, v.h);
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, v.w, v.h);
+  vec20(g, v.project, v.w, v.h, v.bounds);
+  const center = v.project(...location);
+  rings21(g, v.project, ...location, v.w, v.h, [range / 2, range]);
+  scaleMerc21(g, v.z, location[0], v.w, v.h);
+  const occupied = mapOccupancy20(v.w, v.h, center);
+  placeAircraft20(g, batch, v.project, v.w, v.h, occupied);
+  mapPlaces20(g, v.project, v.w, v.h, occupied, true);
+  plotCenter20(g, ...center);
+  mapPanel20(ctx, c, 12, 62, v.w, v.h);
+
+  text(StudioCore.shortLocation(cfg.city) + ' · ' + range + ' km', 16, 53, 17, { max: 221 });
+  if (batch.total) text(flightPageLabel20(batch), 384, 53, 16, { align: 'right', max: 142 });
+
+  for (const [i, row] of StudioCore.flightRows(batch.flights.length).entries()) {
+    const q = batch.flights[i];
+    const [nameY, routeY, dataY] = row.baselines;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(row.x, row.y, row.w, row.h);
+    ctx.clip();
+    text(`${batch.start + i + 1}  ${q.name}`, row.x, nameY, 17, { weight: 700, max: row.w });
+    text(`${q.from || '—'} → ${q.to || '—'}`, row.x, routeY, 15, { max: row.w - 48 });
+    text(num(q.distance, ' km'), row.x + row.w, routeY, 14, { align: 'right', max: 45 });
+    const altitude = finite(q.alt) ? ' · ' + num(q.alt, ' m') : '';
+    const speed = finite(q.speed) ? ' · ' + num(q.speed * 3.6, ' km/h') : '';
+    const detail = q.type || '—';
+    text(detail + (altitude || speed), row.x, dataY, 14, { max: row.w });
+    ctx.restore();
+  }
+  if (!batch.flights.length)
+    text(f?.items?.length ? '無符合篩選' : f ? '視野內 0 架' : '等候航班資料', 238, 100, 16, { max: 145 });
   foot(
-    (f
-      ? f.source + ' ' + stamp17(f.observed || f.time) + ' ' + (!usable17('flight17') ? '舊 ' : '')
-      : '無資料 ') +
-      (osm ? '© OpenStreetMap' : 'Natural Earth') +
-      ' · 航線參考',
+    f
+      ? f.source + ' · ' + stamp17(f.observed || f.time) + (usable17('flight17') ? '' : ' · 舊資料')
+      : '航班動態待同步',
   );
 }
 function satelliteBounds20() {
@@ -292,18 +396,18 @@ function satRaster20(im, w, h) {
 function drawSat20(d) {
   header('衛星影像', d);
   let p = sat17?.key === satKey18() ? sat17 : null;
-  text(cfg.city, 16, 54, 16, { max: 365 });
+  text(StudioCore.shortLocation(cfg.city), 16, 54, 17, { max: 365 });
   if (!p?.im) {
     text('尚無有效影像', 200, 155, 23, { align: 'center' });
-    foot('離線／無資料');
+    foot(health18['衛星'] || '等候衛星雲圖');
     return;
   }
   let c = satRaster20(p.im, 376, 184),
     g = c.getContext('2d');
   if (!opt17.satUrl17 && p.source?.includes('Himawari')) {
-    let b = satelliteBounds20(),
+    let b = p.bounds || satelliteBounds20(),
       project = projection20(b, 376, 184);
-    vec20(g, project, 376, 184);
+    vec20(g, project, 376, 184, b);
     grid20(g, b, project, 376, 184);
     let [a, l] = coords17(),
       [x, y] = project(a, l);
@@ -323,52 +427,10 @@ function drawSat20(d) {
     { max: 365 },
   );
   foot(
-    (p.source?.includes('Himawari') ? 'GIBS IR ' : '自訂影像 ') +
-      (p.observed
-        ? '觀測 ' + stamp17(p.observed)
-        : p.requested
-          ? '請求 ' + stamp17(p.requested)
-          : '時間未知') +
-      (!usable17('sat17') ? ' 舊' : '') +
-      ' · NE',
+    (p.source?.includes('Himawari') ? 'GIBS IR · ' : '自訂影像 · ') +
+      (p.observed ? stamp17(p.observed) : p.requested ? stamp17(p.requested) : '影格時間未標示') +
+      (!usable17('sat17') || (p.requested && Date.now() - p.requested > 100 * 60000) ? ' · 較早影格' : ''),
   );
-}
-async function getRainMap20() {
-  if (!geo20.map || rain17?.source !== 'RainViewer') return;
-  const key = rainKey17();
-  if (rainMap20?.key === key || rainMapPending20 === key) return;
-  rainMapPending20 = key;
-  try {
-    let [a, b] = coords17(),
-      z = +opt17.radarZoom17,
-      n = 2 ** z,
-      [x, y] = merc17(a, b, z),
-      x0 = Math.floor(x - 188) + 62,
-      y0 = Math.floor(y - 92),
-      c = cv20(252, 184),
-      g = c.getContext('2d'),
-      jobs = [];
-    for (let tx = Math.floor(x0 / 256); tx <= Math.floor((x0 + 251) / 256); tx++)
-      for (let ty = Math.floor(y0 / 256); ty <= Math.floor((y0 + 183) / 256); ty++) {
-        if (ty < 0 || ty >= n) continue;
-        jobs.push(
-          loadImage17(`https://tile.openstreetmap.org/${z}/${((tx % n) + n) % n}/${ty}.png`).then((im) =>
-            g.drawImage(im, tx * 256 - x0, ty * 256 - y0),
-          ),
-        );
-      }
-    await Promise.all(jobs);
-    g.putImageData(StudioRender.classifyMap(g.getImageData(0, 0, 252, 184), 145), 0, 0);
-    if (key === rainKey17()) {
-      rainMap20 = { key, c };
-      requestPreview('rain17');
-      healthSet18('雷達底圖', 'OSM 已載入');
-    }
-  } catch (e) {
-    healthSet18('雷達底圖', 'OSM 不可用，使用 Natural Earth 概略輪廓');
-  } finally {
-    if (rainMapPending20 === key) rainMapPending20 = null;
-  }
 }
 function scale21(g, w, h, kmPerPixel) {
   const scale = StudioCore.scaleBar(kmPerPixel, Math.min(72, w / 3));
@@ -388,144 +450,180 @@ function scale21(g, w, h, kmPerPixel) {
 function scaleMerc21(g, z, lat, w, h) {
   scale21(g, w, h, StudioCore.kmPerMercatorPixel(lat, z));
 }
-function rings21(g, project, lat, lon, w, h) {
-  if (!geo20.grid) return;
+function rings21(g, project, lat, lon, w, h, distances) {
   g.save();
-  g.font = 'bold 10px sans-serif';
-  g.textAlign = 'left';
-  for (const km of [25, 50, 100, 200, 300, 500]) {
-    const points = Array.from({ length: 73 }, (_, i) =>
-      project(...StudioCore.destination(lat, lon, km, i * 5)),
-    );
-    if (!points.every(([x, y]) => x > 1 && x < w - 1 && y > 1 && y < h - 1)) continue;
-    g.beginPath();
-    points.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-    g.strokeStyle = '#fff';
-    g.lineWidth = 3;
-    g.stroke();
-    g.strokeStyle = '#000';
-    g.lineWidth = 1;
-    g.stroke();
-    const [x, y] = points[0];
-    g.fillStyle = '#fff';
-    g.fillRect(x + 2, y - 10, 27, 12);
-    g.fillStyle = '#000';
-    g.fillText(String(km), x + 4, y);
+  if (geo20.grid) {
+    for (const km of distances) {
+      const points = Array.from({ length: 73 }, (_, i) =>
+        project(...StudioCore.destination(lat, lon, km, i * 5)),
+      );
+      if (!points.every((point) => insideMap20(point, w, h, 2))) continue;
+      g.beginPath();
+      points.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+      g.setLineDash([4, 5]);
+      g.strokeStyle = '#fff';
+      g.lineWidth = 3;
+      g.stroke();
+      g.strokeStyle = '#000';
+      g.lineWidth = 1.5;
+      g.stroke();
+    }
   }
   g.fillStyle = '#fff';
   g.fillRect(w - 22, 3, 18, 19);
   g.fillStyle = '#000';
-  g.fillText('N', w - 16, 16);
+  g.font = mapCodeFont20;
+  g.textAlign = 'center';
+  g.fillText('N', w - 13, 16);
   g.restore();
 }
 
-const distance17 = StudioCore.distance,
-  deltaLon17 = StudioCore.longitudeDelta,
-  merc17 = StudioCore.mercator;
+const distance17 = StudioCore.distance;
+const merc17 = StudioCore.mercator;
 function drawRain20(date) {
   header('降雨雷達', date);
   const selected =
     !renderContext?.detached && historicalFrame?.key === rainKey17() ? historicalFrame : rain17;
   const product = selected?.key === rainKey17() ? selected : null;
-  text(cfg.city, 16, 53, 17, { max: 368 });
+  const location = coords17();
+  const place = StudioCore.shortLocation(cfg.city);
+  const isHko = product?.provider === 'hko' || product?.source?.startsWith('HKO ');
+  text(isHko ? '香港天文台 ' + (product.range || 256) + ' km' : product?.source || place, 16, 53, 17, {
+    max: 235,
+  });
   if (!product?.im) {
     text('暫無有效雷達影格', 200, 153, 23, { align: 'center' });
     foot(health18['雷達'] || '等候資料');
     return;
   }
+  text(place, 384, 53, 16, { align: 'right', max: 130 });
   const w = 252,
-    h = 184,
-    c = cv20(w, h),
-    g = c.getContext('2d', { willReadFrequently: true });
-  const [lat, lon] = coords17(),
-    rv = product.source === 'RainViewer',
-    zoom = +opt17.radarZoom17;
+    h = 184;
+  const c = cv20(w, h);
+  const g = c.getContext('2d', { willReadFrequently: true });
+  const rv = product.source === 'RainViewer';
+  let bounds, projection, kmPerPixel;
+  if (rv) {
+    const zoom = Number(opt17.radarZoom17) || 7;
+    const [px, py] = merc17(...location, zoom);
+    projection = (a, b) => StudioCore.offsetMercator(a, b, zoom, px, py, w, h);
+    kmPerPixel = StudioCore.kmPerMercatorPixel(location[0], zoom);
+    const [lat, lon] = location;
+    const dx = (kmPerPixel * w) / 2 / (111 * Math.cos((lat * Math.PI) / 180));
+    const dy = (kmPerPixel * h) / 2 / 111;
+    bounds = { w: lon - dx, e: lon + dx, s: lat - dy, n: lat + dy };
+  } else if (product.bounds) {
+    bounds = StudioCore.radarViewport(product.bounds, location, w, h);
+    projection = projection20(bounds, w, h);
+    const latitude = Math.min(bounds.n, Math.max(bounds.s, location[0]));
+    kmPerPixel = distance17(latitude, bounds.w, latitude, bounds.e) / w;
+  }
+
   g.fillStyle = '#fff';
   g.fillRect(0, 0, w, h);
-  let projection = null,
-    kmPerPixel = null,
-    x = 0,
-    y = 0,
-    iw = w,
-    ih = h;
-  if (rv) {
-    const [px, py] = merc17(lat, lon, zoom);
-    projection = (a, b) => StudioCore.offsetMercator(a, b, zoom, px, py, w, h);
-    kmPerPixel = StudioCore.kmPerMercatorPixel(lat, zoom);
-    if (geo20.map && rainMap20?.key === rainKey17()) g.drawImage(rainMap20.c, 0, 0);
-  } else if (product.bounds) {
-    const bounds = product.bounds;
-    const ratio = ((bounds.e - bounds.w) * Math.cos((lat * Math.PI) / 180)) / (bounds.n - bounds.s);
-    iw = Math.min(w, h * ratio);
-    ih = iw / ratio;
-    x = (w - iw) / 2;
-    y = (h - ih) / 2;
-    const project = projection20(bounds, iw, ih);
-    projection = (a, b) => {
-      const [u, v] = project(a, b);
-      return [x + u, y + v];
-    };
-    kmPerPixel = distance17(lat, bounds.w, lat, bounds.e) / iw;
+  if (projection) {
+    vec20(g, projection, w, h, bounds);
+    const middle = insideMap20(projection(...location), w, h)
+      ? location
+      : [(bounds.n + bounds.s) / 2, (bounds.w + bounds.e) / 2];
+    const radius = kmPerPixel * 56;
+    const rings = radius < 50 ? [10, 25] : radius < 100 ? [25, 50] : [50, 100];
+    rings21(g, projection, ...middle, w, h, rings);
   }
+
   let raster = product.radar;
   if (!raster) {
-    const raw = cv20(product.im.width, product.im.height),
-      context = raw.getContext('2d');
+    const raw = cv20(product.im.width, product.im.height);
+    const context = raw.getContext('2d');
     context.drawImage(product.im, 0, 0);
     raster = product.radar = StudioCore.radarClasses(
       context.getImageData(0, 0, raw.width, raw.height),
       rv ? 'rainviewer' : 'hko',
+      540,
     );
   }
-  const frame = g.getImageData(0, 0, w, h),
-    data = frame.data;
-  for (let py = 0; py < h; py++)
-    for (let px = 0; px < w; px++) {
-      if (px < x || py < y || px >= x + iw || py >= y + ih) continue;
-      const sx = rv ? Math.floor(px + (raster.width - w) / 2) : Math.floor(((px - x) * raster.width) / iw);
-      const sy = rv ? py : Math.floor(((py - y) * raster.height) / ih);
-      const level = raster.classes[sy * raster.width + sx];
-      const ink = StudioCore.radarInk(level, px, py, redEnabled());
-      if (ink === null) continue;
-      const k = 4 * (py * w + px);
+  const frame = g.getImageData(0, 0, w, h);
+  const data = frame.data;
+  const levels = new Uint8Array(w * h);
+  let echoes = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const level = rv
+        ? raster.classes[y * raster.width + x + Math.floor((raster.width - w) / 2)]
+        : bounds
+          ? StudioCore.radarPeak(raster, product.bounds, bounds, x, y, w, h)
+          : 0;
+      if (level) {
+        levels[y * w + x] = level;
+        echoes++;
+      }
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const p = y * w + x;
+      const level = levels[p];
+      if (!level) continue;
+      let ink = StudioCore.radarInk(level, x, y, redEnabled());
+      if (
+        ink === 0 &&
+        x > 0 &&
+        x + 1 < w &&
+        !levels[p - 1] &&
+        !levels[p + 1] &&
+        !levels[p - w] &&
+        !levels[p + w]
+      )
+        ink = 1;
+      const k = p * 4;
       data[k] = ink === 1 ? 0 : 255;
       data[k + 1] = data[k + 2] = ink === 0 ? 255 : 0;
       data[k + 3] = 255;
     }
+  }
   g.putImageData(frame, 0, 0);
   if (projection) {
-    vec20(g, projection, w, h);
-    rings21(g, projection, lat, lon, w, h);
-    const [u, v] = projection(lat, lon);
-    if (u >= 0 && u < w && v >= 0 && v < h) {
-      g.fillStyle = '#fff';
-      g.fillRect(u - 6, v - 6, 13, 13);
-      g.fillStyle = redEnabled() ? '#f00' : '#000';
-      g.fillRect(u - 5, v - 1, 11, 3);
-      g.fillRect(u - 1, v - 5, 3, 11);
-    }
+    const center = projection(...location);
+    const occupied = mapOccupancy20(w, h, center);
     scale21(g, w, h, kmPerPixel);
+    mapPlaces20(g, projection, w, h, occupied, false);
+    if (insideMap20(center, w, h, 6)) plotCenter20(g, ...center);
   }
   mapPanel20(ctx, c, 12, 66, w, h);
-  text('相對回波', 276, 85, 17, { bold: true, max: 108 });
-  for (let i = 1; i < 7; i++) {
-    const ox = 276,
-      oy = 94 + (i - 1) * 18;
-    for (let y = 0; y < 10; y++)
-      for (let x = 0; x < 20; x++) {
-        const ink = StudioCore.radarInk(i, x, y, redEnabled());
+  text('回波強度', 277, 84, 17, { max: 108 });
+  for (const [index, [level, label]] of [
+    [1, '微弱'],
+    [2, '較弱'],
+    [4, '較強'],
+    [6, '強'],
+  ].entries()) {
+    const ox = 277,
+      oy = 94 + index * 25;
+    for (let y = 0; y < 13; y++)
+      for (let x = 0; x < 21; x++) {
+        const ink = StudioCore.radarInk(level, x, y, redEnabled());
         ctx.fillStyle = ink === 2 ? '#f00' : ink === 1 ? '#000' : '#fff';
         ctx.fillRect(ox + x, oy + y, 1, 1);
       }
-    text(['', '微弱', '弱', '中', '較強', '強', '極強'][i], 305, oy + 11, 14, { max: 74 });
+    text(label, 306, oy + 13, 16, { max: 74 });
   }
-  text(product.coverage || '覆蓋未知', 276, 221, 13, { max: 108 });
-  if (Date.now() - product.fetched > 1500000) text('過期快取', 276, 243, 13, { red: true });
+  const observed = product.observed || product.time;
+  if (observed) {
+    const time = isHko
+      ? new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Asia/Hong_Kong',
+          hour: '2-digit',
+          minute: '2-digit',
+          hourCycle: 'h23',
+        }).format(observed) + ' HKT'
+      : hm(new Date(observed));
+    text(time, 277, 214, 16, { max: 107 });
+  }
+  if (isHko) text('站點未標示', 277, 239, 15, { max: 107 });
+  if (!isHko) text(product.coverage || '覆蓋未知', 277, 239, 15, { max: 107 });
+  const condition =
+    product.coverage === '本地在範圍外' ? '本地在範圍外' : echoes ? '圖內有回波' : '圖內未見回波';
   foot(
-    product.source +
-      ' · ' +
-      stamp17(product.observed || product.time) +
-      ' · ' +
-      (rv ? '瓦片色階' : 'NE／原圖色階'),
+    `${condition} · ${observed ? stamp17(observed) : '時間未標示'}${usable17('rain17') ? '' : ' · 舊資料'}`,
   );
 }

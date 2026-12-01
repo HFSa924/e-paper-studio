@@ -29,6 +29,7 @@ const scripts = [
   './developer.js',
   '../afe.js',
   './coastlines.js',
+  './regional-coastlines.js',
   './presentation.js',
   './geo-views.js',
   './frame-renderer.js',

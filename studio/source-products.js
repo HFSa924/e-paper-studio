@@ -75,7 +75,7 @@ function providerKey(id) {
 }
 
 const ttlBySource = { weather: 15, flight: 3, rain: 6, satellite: 15, json: 15, geo: 60 };
-const maxAge = { weather: 60, flight: 15, rain: 25, satellite: 100 };
+const maxAge = { weather: 60, flight: 15, rain: 25, satellite: 360 };
 const pageProviders = {
   info18: ['weather', 'json'],
   daily: ['weather', 'json'],
@@ -177,14 +177,7 @@ function publishProduct(id, record, persist) {
     flight17 = record;
     fillFlights17();
     if (persist) cachePut17('flight', record);
-    if (geo20.map) void getMap20();
-    if (persist)
-      void routes20(record.items).then(() => {
-        if (flight17 === record) {
-          cachePut17('flight', record);
-          requestPreview('flight17');
-        }
-      });
+    if (persist) void loadVisibleFlightRoutes20();
   } else if (id === 'rain') {
     rain17 = record;
     frames17 = record.frames || [];
@@ -197,7 +190,6 @@ function publishProduct(id, record, persist) {
     $('radarPreview17').src = record.png;
     $('radarPreview17').hidden = false;
     if (persist) cachePut17('rain', { ...record, im: undefined });
-    if (record.source === 'RainViewer' && geo20.map) void getRainMap20();
   } else if (id === 'satellite') {
     sat17 = record;
     if (persist) cachePut17('sat', { ...record, im: undefined });
@@ -215,7 +207,15 @@ function publishProduct(id, record, persist) {
     id === 'weather' || id === 'json' ? null : { flight: 'flight17', rain: 'rain17', satellite: 'sat17' }[id],
   );
   if (['flight', 'rain', 'satellite'].includes(id))
-    liveMsg17(record.source + ' · ' + (observed ? stamp17(observed) : '觀測時間未知'));
+    liveMsg17(
+      record.source +
+        ' · ' +
+        (observed
+          ? stamp17(observed)
+          : record.requested
+            ? '影格 ' + stamp17(record.requested)
+            : '影格時間未標示'),
+    );
 }
 
 async function weatherProduct({ p, signal }) {
@@ -416,71 +416,93 @@ async function rainViewerFrame(frame, p, zoom, signal) {
   };
 }
 
-async function hkoProduct(p, signal) {
-  const url = 'https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_256/R4_GIS_server_Radar_256.kml';
-  const xml = new DOMParser().parseFromString(await getText(url, { signal }), 'application/xml');
-  const frames = Array.from(xml.getElementsByTagNameNS('*', 'GroundOverlay'))
-    .map((element) => {
-      const read = (tag) => element.getElementsByTagNameNS('*', tag)[0]?.textContent?.trim();
-      const href = read('href'),
-        time = href?.match(/(\d{12})\d{0,2}_rad/)?.[1];
-      return {
-        href,
-        time,
-        n: Number(read('north')),
-        s: Number(read('south')),
-        w: Number(read('west')),
-        e: Number(read('east')),
-      };
-    })
-    .filter(
-      (f) =>
-        f.time &&
-        f.href &&
-        f.n > f.s &&
-        f.e > f.w &&
-        p[0] >= f.s &&
-        p[0] <= f.n &&
-        p[1] >= f.w &&
-        p[1] <= f.e,
-    )
-    .sort((a, b) => b.time.localeCompare(a.time));
-  if (!frames.length) throw StudioCore.errorWith('COVERAGE', 'HKO 未提供覆蓋中心的影格');
-  const frame = frames[0],
-    src = new URL(frame.href, url),
-    t = frame.time;
-  if (src.origin !== new URL(url).origin || !src.pathname.startsWith('/wxinfo/radars/'))
-    throw Error('HKO 影像路徑不符');
-  const im = await loadImage17(src, { signal }),
-    canvas = cv20(im.width, im.height),
-    g = canvas.getContext('2d', { willReadFrequently: true });
-  g.drawImage(im, 0, 0);
-  const observed = Date.parse(
-    `${t.slice(0, 4)}-${t.slice(4, 6)}-${t.slice(6, 8)}T${t.slice(8, 10)}:${t.slice(10, 12)}:00+08:00`,
+const hkoRanges = [64, 128, 256];
+
+function hkoFrameTime(src) {
+  const time = src.pathname.match(/(\d{12})\d{0,2}_rad_\d{3}\.png$/)?.[1];
+  if (!time) return NaN;
+  return Date.parse(
+    `${time.slice(0, 4)}-${time.slice(4, 6)}-${time.slice(6, 8)}T${time.slice(8, 10)}:${time.slice(10, 12)}:00+08:00`,
   );
+}
+
+function inRadarBounds([lat, lon], bounds) {
+  return lat >= bounds.s && lat <= bounds.n && lon >= bounds.w && lon <= bounds.e;
+}
+
+async function loadHkoFrame(frame, location, signal) {
+  const im = await loadImage17(frame.url, { signal });
+  const canvas = cv20(im.width, im.height);
+  const g = canvas.getContext('2d', { willReadFrequently: true });
+  g.drawImage(im, 0, 0);
   return {
-    source: 'HKO 256 km',
+    source: 'HKO ' + frame.range + ' km',
+    provider: 'hko',
+    range: frame.range,
     im,
     png: canvas.toDataURL(),
-    bounds: { n: frame.n, s: frame.s, w: frame.w, e: frame.e },
-    radar: StudioCore.radarClasses(g.getImageData(0, 0, im.width, im.height), 'hko'),
-    coverage: '中心在影格範圍',
-    observed,
-    time: observed,
+    bounds: frame.bounds,
+    radar: StudioCore.radarClasses(g.getImageData(0, 0, im.width, im.height), 'hko', 540),
+    coverage: inRadarBounds(location, frame.bounds) ? '本地在影像範圍' : '本地在範圍外',
+    observed: frame.time,
+    time: frame.time,
     fetched: Date.now(),
   };
 }
 
+async function hkoProduct(location, range, allowOutside, signal) {
+  const tag = String(range).padStart(3, '0');
+  const url = new URL(
+    'https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_' + tag + '/R4_GIS_server_Radar_' + tag + '.kml',
+  );
+  const directory = new URL('.', url).pathname;
+  const xml = new DOMParser().parseFromString(await getText(url, { signal }), 'application/xml');
+  if (xml.querySelector('parsererror')) throw Error('HKO 雷達索引格式不符');
+  const frames = [];
+  for (const element of xml.getElementsByTagNameNS('*', 'GroundOverlay')) {
+    const read = (tagName) => element.getElementsByTagNameNS('*', tagName)[0]?.textContent?.trim();
+    const href = read('href');
+    if (!href) continue;
+    const src = new URL(href, url);
+    if (src.origin !== url.origin || !src.pathname.startsWith(directory) || src.search || src.hash) continue;
+    const time = hkoFrameTime(src);
+    const bounds = {
+      n: Number(read('north')),
+      s: Number(read('south')),
+      w: Number(read('west')),
+      e: Number(read('east')),
+    };
+    if (
+      !Number.isFinite(time) ||
+      !Object.values(bounds).every(Number.isFinite) ||
+      !(bounds.n > bounds.s && bounds.e > bounds.w)
+    )
+      continue;
+    if (!allowOutside && !inRadarBounds(location, bounds)) continue;
+    frames.push({ provider: 'hko', range, url: src.href, time, bounds });
+  }
+  frames.sort((a, b) => a.time - b.time);
+  if (!frames.length) throw StudioCore.errorWith('COVERAGE', 'HKO ' + range + ' km 沒有符合範圍的影格');
+  return { ...(await loadHkoFrame(frames.at(-1), location, signal)), frames: frames.slice(-12) };
+}
+
 async function rainProduct({ p, signal }) {
-  const preference = opt18.radarSource18,
-    zoom = Number(opt17.radarZoom17) || 7;
+  const preference = opt18.radarSource18;
+  const zoom = Number(opt17.radarZoom17) || 7;
+  const selected = Number(opt18.hkoRange18);
+  const range = hkoRanges.includes(selected) ? selected : 128;
+  if (preference === 'hko') return hkoProduct(p, range, true, signal);
+
   let hkoFailure;
-  if (preference === 'hko' || (preference === 'auto' && distance17(...p, 22.3, 114.17) < 235)) {
-    try {
-      return await hkoProduct(p, signal);
-    } catch (error) {
-      if (preference === 'hko' || signal.aborted) throw error;
-      hkoFailure = error;
+  if (preference === 'auto' && distance17(...p, 22.3, 114.17) < 235) {
+    for (const available of hkoRanges.filter((value) => value >= range)) {
+      try {
+        return await hkoProduct(p, available, false, signal);
+      } catch (error) {
+        if (signal.aborted) throw error;
+        hkoFailure = error;
+        if ([403, 429].includes(error.status)) break;
+      }
     }
   }
   try {
@@ -508,12 +530,11 @@ async function selectRadarFrame(index) {
     key = rainKey17();
   historicalJob = controller;
   try {
-    const record = await rainViewerFrame(
-      frames17[index],
-      coords17(),
-      Number(opt17.radarZoom17),
-      controller.signal,
-    );
+    const selected = frames17[index];
+    const record =
+      selected.provider === 'hko'
+        ? await loadHkoFrame(selected, coords17(), controller.signal)
+        : await rainViewerFrame(selected, coords17(), Number(opt17.radarZoom17), controller.signal);
     if (historicalJob !== controller || key !== rainKey17() || source !== rain17) return;
     historicalFrame = { ...record, key, historical: true };
     $('radarPreview17').src = record.png;
@@ -541,10 +562,9 @@ async function satelliteProduct({ p, signal }) {
   const [a, b] = p;
   if (b < 70 || b > 180 || Math.abs(a) > 55)
     throw StudioCore.errorWith('COVERAGE', '此地區請設定可用的自訂衛星來源');
-  const bounds = satelliteBounds20(),
-    errors = [];
-  for (const lag of [40, 60, 90]) {
-    const requested = Math.floor((Date.now() - lag * 60000) / 600000) * 600000;
+  const bounds = satelliteBounds20();
+  const errors = [];
+  for (const requested of [...StudioCore.satelliteTimes(Date.now()), null]) {
     const url = new URL('https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi');
     url.search = new URLSearchParams({
       SERVICE: 'WMS',
@@ -558,8 +578,8 @@ async function satelliteProduct({ p, signal }) {
       HEIGHT: 184,
       FORMAT: 'image/png',
       TRANSPARENT: 'TRUE',
-      TIME: new Date(requested).toISOString().replace('.000Z', 'Z'),
     });
+    if (requested) url.searchParams.set('TIME', new Date(requested).toISOString().replace('.000Z', 'Z'));
     try {
       const im = await loadImage17(url, { signal }),
         c = cv20(376, 184),
@@ -568,7 +588,7 @@ async function satelliteProduct({ p, signal }) {
       const data = g.getImageData(0, 0, 376, 184).data;
       let pixels = 0;
       for (let i = 3; i < data.length; i += 4) if (data[i] > 0) pixels++;
-      if (pixels < 100) throw Error('影格無有效像素');
+      if (pixels < 100) throw Error('影格透明');
       return {
         source: 'NASA GIBS / Himawari IR',
         im: c,
@@ -576,15 +596,22 @@ async function satelliteProduct({ p, signal }) {
         observed: null,
         time: requested,
         requested,
+        frameAge: requested ? Date.now() - requested : null,
         bounds,
         fetched: Date.now(),
       };
     } catch (error) {
-      if (signal.aborted || [403, 429].includes(error.status)) throw error;
+      if (
+        signal.aborted ||
+        [403, 429].includes(error.status) ||
+        error.code === 'TIMEOUT' ||
+        error instanceof TypeError
+      )
+        throw error;
       errors.push(error.message);
     }
   }
-  throw Error('GIBS · ' + errors.join(' / '));
+  throw Error('GIBS · 無可用衛星影格 · ' + [...new Set(errors)].join(' / '));
 }
 
 const loaders = {

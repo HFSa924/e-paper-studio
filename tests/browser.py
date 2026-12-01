@@ -21,6 +21,7 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 GOLDEN = ROOT / 'tests/golden'
 PREFIX = '/e-paper-studio/'
+APP_VERSION = json.loads((ROOT / 'version.json').read_text())['version']
 MOCK_SOURCE = ast.parse((ROOT / 'firmware/tests/studio.py').read_text())
 BLE_MOCK = ast.literal_eval(next(
     node.value for node in MOCK_SOURCE.body if isinstance(node, ast.Assign)
@@ -258,10 +259,151 @@ def test_session(browser, url):
     context.close()
 
 
+def seed_flight_groups(page):
+    page.evaluate("""() => {
+      cfg.lat='22.1987'; cfg.lon='113.5439';
+      cfg.city='珠海市 · 香洲區 · 橫琴粵澳深度合作區 · 橫琴鎮';
+      opt17.radius17='100'; geo20.map=true;
+      const at=Date.now();
+      const items=Array.from({length:10}, (_,i) => ({
+        id:'fixture'+i, name:['CSN8157','CPA251','HDA769','HGB86','ANA946','EVA852','SIA891','JAL26','KAL194','HVN595'][i],
+        type:['A321','B763','A333','B738'][i%4], lat:22.30+(i%3)*0.004, lon:113.73-(i%2)*0.004, distance:21+i*2,
+        heading:(30+i*34)%360, alt:2400+i*390, speed:160+i, from:['SZX','HKG','PEK','MFM'][i%4],
+        to:['BKK','LHR','HKG','CAN'][i%4]
+      }));
+      flight17={source:'Mock ADS-B',key:flightKey17(),fetched:at,observed:at-60000,items};
+      dataManager.seed('flight',flightKey17(),flight17);
+    }""")
+
+
+def test_flight_pages(browser, url):
+    context = browser.new_context(timezone_id='Asia/Macau', service_workers='block',
+                                  viewport={'width':390,'height':844})
+    page = context.new_page()
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.add_init_script('window.mockLegacy=true;' + BLE_MOCK)
+    page.route('https://api.adsbdb.com/**', lambda route: route.fulfill(status=404))
+    page.clock.set_fixed_time(FIXED_TIME)
+    visit(page, url)
+    seed_flight_groups(page)
+    page.evaluate("choosePreview('flight17')")
+    page.locator('#flightPageText').wait_for()
+    assert page.locator('#flightPageText').text_content() == '1–4 / 10'
+    points = page.evaluate("""() => {
+      const observed=[];
+      const real=CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText=function(value,...rest) {
+        observed.push(String(value));
+        return real.call(this,value,...rest);
+      };
+      try { render(); } finally { CanvasRenderingContext2D.prototype.fillText=real; }
+      return observed;
+    }""")
+    for label in ['澳門','香港','深圳','廣州','MFM','HKG','SZX','CAN']:
+        assert label in points, points
+
+    page.locator('#flightNext').click()
+    assert page.locator('#flightPageText').text_content() == '5–8 / 10'
+    page.locator('#flightNext').click()
+    assert page.locator('#flightPageText').text_content() == '9–10 / 10'
+    page.locator('#flightPrev').click()
+    assert page.locator('#flightPageText').text_content() == '5–8 / 10'
+
+    page.evaluate("""() => {
+      preferences.connectMode='only'; preferences.sendOnConnect=false;
+      preferences.entries=StudioCore.entriesFrom([{id:'fleet',template:'flight17',dwell:5,refresh:1}]);
+      opt18.night18=false;
+      $('connect').click();
+    }""")
+    page.wait_for_function('readyDevice()')
+    page.evaluate('setRun19(true,true)')
+    page.wait_for_function("appState.state.screen.requested?.detail==='1–4 / 10' && !busy")
+    assert page.evaluate('cooldown-Date.now()') >= 60000
+    assert page.evaluate('writes.filter(p=>p[0]===5).length') == 1
+    page.evaluate('schedulerTick(Date.now())')
+    assert page.evaluate('writes.filter(p=>p[0]===5).length') == 1
+    page.clock.set_fixed_time(FIXED_TIME + timedelta(seconds=61))
+    page.evaluate('foregroundLoop.wake()')
+    page.wait_for_function("appState.state.screen.requested?.detail==='5–8 / 10' && !busy")
+    page.clock.set_fixed_time(FIXED_TIME + timedelta(seconds=122))
+    page.evaluate('foregroundLoop.wake()')
+    page.wait_for_function("appState.state.screen.requested?.detail==='9–10 / 10' && !busy")
+    assert page.evaluate('writes.filter(p=>p[0]===5).length') == 3
+    assert page.locator('#flightPageText').text_content() == '5–8 / 10'
+    assert not errors, errors
+    context.close()
+
+
+def test_weather_imagery(browser, url):
+    from urllib.parse import parse_qs
+    from re import search
+
+    context = browser.new_context(timezone_id='Asia/Macau', service_workers='block')
+    page = context.new_page()
+    calls = []
+    frames = {64:(22.878,21.727,113.5496,114.794), 128:(23.4497,21.1475,112.9275,115.4159),
+              256:(24.586,19.983,111.683,116.660)}
+    def image_bytes(color):
+        buffer = BytesIO()
+        Image.new('RGBA',(80,80),color).save(buffer,format='PNG')
+        return buffer.getvalue()
+    old_clouds = image_bytes((159,174,193,255))
+    transparent = image_bytes((0,0,0,0))
+    radar_image = image_bytes((0,200,250,255))
+
+    def upstream(route):
+        uri = urlsplit(route.request.url)
+        if uri.hostname == 'gibs.earthdata.nasa.gov':
+            stamp = parse_qs(uri.query).get('TIME', [''])[0]
+            calls.append(stamp)
+            return route.fulfill(content_type='image/png', body=transparent if len(calls) <= 2 else old_clouds,
+                                 headers={'Access-Control-Allow-Origin':'*'})
+        n = int(search(r'R4_GIS_rad_(\d{3})', uri.path).group(1))
+        if uri.path.endswith('.png'):
+            return route.fulfill(content_type='image/png', body=radar_image,
+                                 headers={'Access-Control-Allow-Origin':'*'})
+        north,south,west,east = frames[n]
+        parts = []
+        for time in ['20260720093619','20260720094219']:
+            parts.append(f'''<GroundOverlay><Icon><href>{time}_rad_{n:03}.png</href></Icon>
+                <LatLonBox><north>{north}</north><south>{south}</south>
+                <east>{east}</east><west>{west}</west></LatLonBox></GroundOverlay>''')
+        return route.fulfill(content_type='application/vnd.google-earth.kml+xml',
+                             body='<kml xmlns="http://www.opengis.net/kml/2.2"><Document>'+''.join(parts)+'</Document></kml>',
+                             headers={'Access-Control-Allow-Origin':'*'})
+
+    page.route('https://gibs.earthdata.nasa.gov/**', upstream)
+    page.route('https://www.hko.gov.hk/wxinfo/radars/**', upstream)
+    page.clock.set_fixed_time(FIXED_TIME)
+    visit(page, url)
+    page.evaluate("cfg.lat='22.1987'; cfg.lon='113.5439'; cfg.city='澳門'")
+    summary = page.evaluate("""async () => {
+      const value=await fetchProduct('satellite',{force:true});
+      return {state:value.state, age:value.record?.frameAge, time:value.record?.requested};
+    }""")
+    assert summary['state'] == 'ok', summary
+    assert len(calls) == 3
+    assert summary['age'] >= 150*60000
+    assert datetime.fromisoformat(calls[-1]).timestamp() * 1000 == summary['time']
+    navigation(page, 'data', 'live17')
+    page.locator('#radarSource18').select_option('hko')
+    for n in (64,128,256):
+        page.locator('#hkoRange18').select_option(str(n))
+        result = page.evaluate("""async () => {
+          const value=await fetchProduct('rain',{force:true});
+          return {state:value.state, range:value.record?.range, coverage:value.record?.coverage, frames:value.record?.frames?.length};
+        }""")
+        assert result == {'state':'ok','range':n,'frames':2,
+                          'coverage':'本地在範圍外' if n==64 else '本地在影像範圍'}, result
+    page.locator('#rainFrame17').select_option('0')
+    page.wait_for_function("historicalFrame?.provider==='hko' && historicalFrame.observed < rain17.observed")
+    context.close()
+
 def test_update(browser, url):
     context = browser.new_context()
     page = context.new_page()
-    visit(page, url + '?safe=1&v=0.3.0')
+    visit(page, url + '?safe=1&v=' + APP_VERSION)
     page.wait_for_function('navigator.serviceWorker.controller !== null')
     pref = page.evaluate("""
       async () => {
@@ -276,7 +418,7 @@ def test_update(browser, url):
     assert page.evaluate('safeMode')
     assert page.locator('#quickStart19').is_disabled()
     context.set_offline(True)
-    visit(page, url + '?safe=1&v=0.3.0')
+    visit(page, url + '?safe=1&v=' + APP_VERSION)
     assert page.locator('#previewCard').is_visible()
     context.set_offline(False)
     page.goto(url + '?clearcache=1&safe=1')
@@ -291,8 +433,8 @@ def test_update(browser, url):
     assert page.evaluate('localStorage.getItem(StudioCore.SETTINGS_KEY)') == pref
     navigation(page, 'device', 'updates')
     page.locator('#checkUpdate').click()
-    page.wait_for_function("$('updateLatest').textContent==='V0.3.0'")
-    assert 'V0.3.0' in page.locator('#updateCurrent').text_content()
+    page.wait_for_function("version => $('updateLatest').textContent==='V'+version",arg=APP_VERSION)
+    assert 'V'+APP_VERSION in page.locator('#updateCurrent').text_content()
     page.evaluate('cooldown=Date.now()+60000')
     page.locator('#applyUpdate').click()
     assert '請等候' in page.locator('#updateMessage').text_content()
@@ -319,10 +461,6 @@ def test_golden(browser, url):
           temperature_2m_min:[25,24,26],temperature_2m_max:[32,30,34],
           precipitation_probability_max:[60,85,20]}};
       wxStamp17=at-480000;wxObserved17=at-900000;wxKey=key17();
-      flight17={source:'Mock ADS-B',key:flightKey17(),fetched:at,time:at-90000,items:[
-        {id:'abc123',name:'CPA251',type:'B77W',lat:22.23,lon:113.81,distance:27,heading:30,alt:6500,speed:197,from:'HKG',to:'LHR'},
-        {id:'b34ab6',name:'CSN319',lat:22.02,lon:113.52,distance:20,heading:150,speed:150}
-      ]};
       const rain=blankRaster(376,184),r=rain.getContext('2d');
       r.fillStyle='#00a3e0';r.fillRect(128,63,118,52);
       r.fillStyle='#ffaa00';r.fillRect(200,83,75,44);
@@ -340,6 +478,7 @@ def test_golden(browser, url):
       p.fillStyle=base;p.fillRect(0,0,400,300);
       p.fillStyle='#c4bbb1';p.beginPath();p.arc(220,130,59,0,Math.PI*2);p.fill();
     }""")
+    seed_flight_groups(page)
     frames = {
         'info-light': ('info18', 'light'),
         'info-dark': ('info18', 'dark'),
@@ -350,7 +489,9 @@ def test_golden(browser, url):
         'weather': ('weather', 'light'),
         'radar': ('rain17', 'light'),
         'satellite': ('sat17', 'light'),
-        'flight': ('flight17', 'light'),
+        'flight': ('flight17', 'dark'),
+        'flight-next': ('flight17', 'dark'),
+        'radar-hko': ('rain17', 'dark'),
         'photo': ('image', 'light'),
         'offline': ('offline17', 'light'),
         'qr': ('variable', 'light'),
@@ -358,6 +499,22 @@ def test_golden(browser, url):
     }
     captures = []
     for name, (template, theme) in frames.items():
+        if name == 'flight-next':
+            page.evaluate('flightPreviewIndex=1')
+        if name == 'radar-hko':
+            page.evaluate("""
+              () => {
+                const c=blankRaster(300,300),g=c.getContext('2d');
+                const layers=[['#00c8fa',142,109,34,19],['#00d000',155,112,26,14],
+                  ['#ffbf00',164,113,19,9],['#ff0000',166,115,10,5],['#3c96ff',185,137,28,11]];
+                for(const [color,x,y,rx,ry] of layers){
+                  g.fillStyle=color; g.beginPath();g.ellipse(x,y,rx,ry,.4,0,Math.PI*2);g.fill();
+                }
+                rain17={provider:'hko',source:'HKO 128 km',range:128,key:rainKey17(),im:c,
+                  fetched:Date.now(),observed:Date.now()-300000,coverage:'本地在影像範圍',
+                  bounds:{n:23.4497,s:21.1475,w:112.9275,e:115.4159}};
+              }
+            """)
         if name == 'qr':
             page.evaluate("templateKey='qr';currentTemplate=StudioTemplates.readSchema(StudioTemplates.builtins.qr);templateValues={content:'https://example.org/display'}")
         if name == 'text-edge':
@@ -399,6 +556,8 @@ def main():
         test_font_fallback(browser, url)
         test_image_editor(browser, url)
         test_session(browser, url)
+        test_flight_pages(browser, url)
+        test_weather_imagery(browser, url)
         test_update(browser, url)
         golden = test_golden(browser, url)
         print(json.dumps({
@@ -407,6 +566,8 @@ def main():
             'render_p50_ms': median(row[1] for row in golden),
             'renders': golden,
             'mock_session': 'passed',
+            'flight_groups_with_device_cooldown': 'passed',
+            'hko_ranges_history_and_cloud_fallback': 'passed',
             'photo_overlay_worker': 'passed',
             'font_failure_fallback': 'passed',
             'offline_shell_and_scoped_cache_clear': 'passed',

@@ -22,6 +22,7 @@ function renderFrame(spec, { at = Date.now(), detached = true } = {}) {
     detached,
     image: null,
     theme: spec.theme,
+    flightBatch: spec.flightBatch,
     settings: { ...editorSettings, ...spec.options, template: page },
   };
   try {
@@ -107,6 +108,7 @@ async function loadDisplayFonts() {
       await Promise.allSettled([
         document.fonts.load('20px "Studio Serif"', '資訊時鐘澳門'),
         document.fonts.load('20px "Studio Sans"', '0123456789'),
+        document.fonts.load('700 18px "Studio Ink TC"', '廣州澳門深圳香港降雨'),
       ]);
       await document.fonts.ready;
     } catch {}

@@ -157,7 +157,11 @@ function updateUI() {
   const requested = state.screen.requested,
     reported = state.screen.reported;
   const label = (record) =>
-    record ? (StudioCore.PAGE_NAMES[record.page] || record.page) + ' · ' + stamp17(record.time) : '—';
+    record
+      ? [StudioCore.PAGE_NAMES[record.page] || record.page, record.detail, stamp17(record.time)]
+          .filter(Boolean)
+          .join(' · ')
+      : '—';
   changeText('homeRequested', label(requested));
   changeText('homeReported', reported ? label(reported) : requested ? '刷新指令已送出' : '—');
   let due = state.playback.due,
@@ -172,6 +176,9 @@ function updateUI() {
   );
   if ($('homePage').value !== currentPage && Object.hasOwn(StudioCore.PAGE_NAMES, currentPage))
     $('homePage').value = currentPage;
+  const flightBatch = currentPage === 'flight17' ? flightBatch20() : null;
+  $('flightPager').hidden = !(flightBatch?.pages > 1);
+  if (flightBatch) changeText('flightPageText', flightPageLabel20(flightBatch));
   const entry = preferences.entries.find((item) => item.id === state.playback.current);
   const nextEntry = preferences.entries.find((item) => item.id === state.playback.next);
   changeText(
@@ -489,31 +496,51 @@ function bindPreferences() {
       if (key === 'locMode17') locationGeneration++;
       const ids = { radius17: 'flight', flightUrl17: 'flight', radarZoom17: 'rain', satUrl17: 'satellite' };
       if (ids[key]) dataManager.cancel((id) => id === ids[key]);
+      if (ids[key] === 'flight') flightPreviewIndex = 0;
       if (['flightPick17', 'flightMin17', 'flightHeading17'].includes(key) && productFor('flight')) {
-        const record = flight17;
-        void routes20(record.items).then(() => {
-          if (flight17 === record) requestPreview('flight17');
-        });
+        flightPreviewIndex = 0;
+        void loadVisibleFlightRoutes20();
       }
       save17();
       requestPreview();
       foregroundLoop.wake();
     };
   }
-  for (const key of ['digit18', 'minute18', 'rotate18', 'night18', 'geo18', 'radarSource18', 'satRange18']) {
+  for (const key of [
+    'digit18',
+    'minute18',
+    'rotate18',
+    'night18',
+    'geo18',
+    'radarSource18',
+    'hkoRange18',
+    'satRange18',
+  ]) {
     const e = $(key);
     if (e.type === 'checkbox') e.checked = key === 'rotate18' ? preferences.rotation : !!opt18[key];
     else e.value = opt18[key];
     e.onchange = () => {
       opt18[key] = e.type === 'checkbox' ? e.checked : e.value;
       if (key === 'rotate18') preferences.rotation = e.checked;
-      if (key === 'radarSource18' || key === 'satRange18')
-        dataManager.cancel((id) => id === (key === 'radarSource18' ? 'rain' : 'satellite'));
+      const product = ['radarSource18', 'hkoRange18'].includes(key)
+        ? 'rain'
+        : key === 'satRange18'
+          ? 'satellite'
+          : null;
+      if (product) {
+        dataManager.cancel((id) => id === product);
+        const page = product === 'rain' ? 'rain17' : 'sat17';
+        if ((previewSelection || cfg.template) === page) void syncData17(page);
+      }
+      $('hkoRange18').disabled = opt18.radarSource18 === 'rv';
       save18();
       automationChanged();
       requestPreview();
     };
   }
+  $('hkoRange18').disabled = opt18.radarSource18 === 'rv';
+  $('flightPrev').onclick = () => moveFlightPreview20(-1);
+  $('flightNext').onclick = () => moveFlightPreview20(1);
   $('favorite17').onchange = () => {
     const value = $('favorite17').value;
     if (!value) return;
@@ -572,10 +599,6 @@ function bindPreferences() {
       geo20[key] = e.type === 'checkbox' ? e.checked : e.value;
       save20();
       requestPreview();
-      if (key === 'map' && geo20.map) {
-        if (productFor('flight')) void getMap20();
-        if (productFor('rain')) void getRainMap20();
-      }
     };
   }
 }

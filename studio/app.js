@@ -1142,7 +1142,9 @@ async function performTransfer(auto, retryFrame, spec) {
       recoveryTimePending = false;
       if (!(await synchronizeLegacyRecovery(channel))) return false;
     }
-    frame = retryFrame || renderFrame(spec);
+    const flightBatch = spec.page === 'flight17' && !retryFrame ? flightBatch20(auto ? spec : null) : null;
+    frame = retryFrame || renderFrame({ ...spec, flightBatch });
+    if (frame && flightBatch) frame.flightDisplay = flightPageLabel20(flightBatch);
     if (!frame || frame.invalid) {
       status('請先修正模板或圖片。', 'err');
       return false;
@@ -1152,6 +1154,7 @@ async function performTransfer(auto, retryFrame, spec) {
     const h = hashPlanes(frame.planes);
     if (auto && lastHash === h) {
       log('畫面相同，略過刷新');
+      if (auto) advanceFlightBatch20(flightBatch, spec);
       return true;
     }
     lastHash = null;
@@ -1190,6 +1193,7 @@ async function performTransfer(auto, retryFrame, spec) {
     const receipt = {
       page: frame.template,
       entry: spec.entryId,
+      detail: frame.flightDisplay,
       time: Date.now(),
       crc: lastTransfer.crc32,
     };
@@ -1202,6 +1206,7 @@ async function performTransfer(auto, retryFrame, spec) {
       preview.getContext('2d').putImageData(frame.image, 0, 0);
       cachePut17('lastFrame', { png: preview.toDataURL(), template: frame.template, time: receipt.time });
     }
+    if (auto) advanceFlightBatch20(flightBatch, spec);
     latency.sample(frame.renderMs + lastTransfer.sendMs);
     appState.update('refresh', { phase: 'COOLDOWN', until: cooldown, transfer: lastTransfer });
 
@@ -1599,7 +1604,7 @@ function flightKey17() {
   return JSON.stringify([key17(), opt17.radius17, opt17.flightUrl17]);
 }
 function rainKey17() {
-  return JSON.stringify([key17(), opt17.radarZoom17, opt18.radarSource18]);
+  return JSON.stringify([key17(), opt17.radarZoom17, opt18.radarSource18, opt18.hkoRange18]);
 }
 function stamp17(t) {
   return t ? dateStr(new Date(t)).slice(5) + ' ' + hm(new Date(t)) : '—';
@@ -1650,6 +1655,7 @@ const OPT18 = {
   night18: true,
   geo18: true,
   radarSource18: 'auto',
+  hkoRange18: '128',
   satRange18: '10',
   pages: [
     { id: 'info18', on: true, min: 5 },
@@ -1665,7 +1671,7 @@ let opt18 = { ...OPT18 },
 try {
   const a = JSON.parse(localStorage.getItem('epaper18') || 'null');
   if (a) {
-    for (const k of ['digit18', 'minute18', 'radarSource18', 'satRange18'])
+    for (const k of ['digit18', 'minute18', 'radarSource18', 'hkoRange18', 'satRange18'])
       if (a[k] != null) opt18[k] = String(a[k]);
     for (const k of ['rotate18', 'night18', 'geo18']) if (typeof a[k] === 'boolean') opt18[k] = a[k];
     for (const p of opt18.pages) {
@@ -1716,11 +1722,7 @@ function save19() {
   } catch {}
 }
 const DEFAULT_GATE20 = 'https://epaper-gateway.sithoufai.workers.dev';
-let rainMap20 = null,
-  rainMapPending20 = null;
-let geo20 = { mode: 'standard', polarity: 'bright', grid: true, map: true },
-  map20 = null,
-  mapPending20 = null;
+const geo20 = { mode: 'standard', polarity: 'bright', grid: true, map: true };
 try {
   Object.assign(geo20, JSON.parse(localStorage.getItem('epaper20') || '{}'));
 } catch {}

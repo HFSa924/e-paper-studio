@@ -94,10 +94,16 @@ function mixedRuns(v, size, opt = {}) {
           : opt.bold
             ? Math.max(p.latin, 500)
             : p.latin);
-    const f = `${wt} ${size}px ${family(r.kind === 'cjk' ? p.font : 'sans')}`;
+    const fine = themed16() && size <= 19;
+    const typeface =
+      fine && r.kind === 'cjk'
+        ? '"Studio Ink TC","PingFang TC","Microsoft JhengHei","Noto Sans CJK TC",sans-serif'
+        : family(r.kind === 'cjk' ? p.font : 'sans');
+    const f = `${fine ? Math.max(700, wt) : wt} ${size}px ${typeface}`;
     ctx.font = f;
     return {
       ...r,
+      fine,
       f,
       w:
         ctx.measureText(r.s).width +
@@ -153,6 +159,7 @@ function text(s, x, y, size = 14, opt = {}) {
         x1: Math.ceil(q[0]),
         y1: Math.ceil(q[1]) + 1,
         kind: r.kind,
+        fine: r.fine,
         color,
       });
     }
@@ -948,6 +955,7 @@ function quantTheme16(img, redAllowed, paint) {
             : r.kind === 'cjk'
               ? 1
               : 2;
+    if (r.fine && type < 4) type |= 8;
     for (let y = Math.max(0, r.y0); y < Math.min(H, r.y1); y++)
       for (let x = Math.max(0, r.x0); x < Math.min(W, r.x1); x++) meta[y * W + x] = type;
   }
@@ -959,7 +967,8 @@ function quantTheme16(img, redAllowed, paint) {
         r = raw[i],
         g = raw[i + 1],
         b = raw[i + 2],
-        type = meta[p],
+        type = meta[p] & 7,
+        fineInk = meta[p] & 8 ? 14 : 0,
         lx = ((x + 0.5 - safe.x) * W) / safe.w,
         ly = ((y + 0.5 - safe.y) * H) / safe.h,
         inside = x >= safe.x && x < safe.x + safe.w && y >= safe.y && y < safe.y + safe.h;
@@ -974,9 +983,12 @@ function quantTheme16(img, redAllowed, paint) {
       if (type === 5) color = g === 255 ? 1 : r === 255 && redAllowed ? 2 : 0;
       else if (isRed) color = 2;
       else if (type === 3) {
-        color = v > 255 - display16.white - edgeStrength16(x, y, 'white') * 9 ? 1 : 0;
+        color = v > 255 - display16.white - edgeStrength16(x, y, 'white') * 9 - fineInk ? 1 : 0;
       } else if (type === 1 || type === 2) {
-        color = v < (type === 1 ? display16.cjk : display16.num) + edgeStrength16(x, y, 'black') * 9 ? 0 : 1;
+        color =
+          v < (type === 1 ? display16.cjk : display16.num) + edgeStrength16(x, y, 'black') * 9 + fineInk
+            ? 0
+            : 1;
       } else if (type === 4) {
         color = dark ? 0 : 1;
       } else color = v < profile().black ? 0 : 1;
@@ -1000,7 +1012,7 @@ function protectStrokes16(a, raw, meta, fg, strengthAt) {
   for (let y = 1; y < H - 1; y++)
     for (let x = 1; x < W - 1; x++) {
       let p = y * W + x,
-        t = meta[p];
+        t = meta[p] & 7;
       if (t === 0 || t >= 4) continue;
       const target = t === 3 ? 1 : 0,
         background = 1 - target,
@@ -1012,7 +1024,7 @@ function protectStrokes16(a, raw, meta, fg, strengthAt) {
         coverage = target === 0 ? 255 - v : v;
       if (coverage < (strength >= 2.75 ? 35 : 65)) continue;
       const nei = [p - 1, p + 1, p - W, p + W];
-      let match = nei.filter((q) => fg[q] === target && meta[q] === t);
+      let match = nei.filter((q) => fg[q] === target && (meta[q] & 7) === t);
       if (match.length !== 1 || nei.some((q) => fg[q] === 2)) continue;
       const q = match[0],
         vertical = q === p - W || q === p + W;
@@ -1446,24 +1458,13 @@ function drawInfo18(d) {
   let w = weather(),
     large = cfg.template === 'digital18' || (!cfg.infoWeather && !cfg.infoWeek);
   text(dateStr(d).replace(/-/g, '.'), 16, 27, 23, { weight: 700, max: 224 });
-  if (cfg.infoLocation)
-    text(
-      String(w.city || '')
-        .split('・')
-        .slice(-2)
-        .join('・'),
-      384,
-      26,
-      16,
-      { align: 'right', max: 144 },
-    );
+  if (cfg.infoLocation) text(StudioCore.shortLocation(w.city), 384, 27, 18, { align: 'right', max: 160 });
   let lunar = '';
   try {
     if (cfg.infoLunar)
       lunar = new Intl.DateTimeFormat('zh-Hant-u-ca-chinese', { month: 'long', day: 'numeric' }).format(d);
   } catch {}
-  text(wd(d) + '  ' + lunar, 16, 50, 17, { max: 260 });
-  text('LOCAL', 384, 50, 12, { align: 'right' });
+  text(wd(d) + (lunar ? ' · ' + lunar : ''), 16, 50, 19, { max: 368 });
   line(16, 58, 384, 58);
   let xs = large ? [24, 104, 211, 291] : [21, 75, 147, 201],
     dw = large ? 69 : 46,
@@ -1486,19 +1487,24 @@ function drawInfo18(d) {
         whiteOnDark: true,
         max: 126,
       });
-    if (cfg.infoWeather) text(w.desc, 384, 144, 17, { align: 'right', max: 126 });
+    if (cfg.infoWeather) text(w.desc, 384, 145, 18, { align: 'right', max: 126 });
     line(16, 176, 384, 176);
     const start = new Date(d.getFullYear(), d.getMonth(), d.getDate() - d.getDay(), 12);
     for (let i = 0; cfg.infoWeek && i < 7; i++) {
       let a = new Date(start);
       a.setDate(a.getDate() + i);
       let x = 42 + 52 * i;
-      text('日一二三四五六'[i], x, 196, 18, { align: 'center', weight: 500 });
+      text('日一二三四五六'[i], x, 196, 19, { align: 'center', weight: 700 });
       if (dateStr(a) === dateStr(d)) {
         ctx.fillStyle = redEnabled() ? '#f00' : ink16(x, 215);
         ctx.fillRect(x - 17, 202, 34, 3);
       }
-      text(a.getDate(), x, 229, 22, { align: 'center', weight: 700, red: dateStr(a) === dateStr(d) });
+      text(a.getDate(), x, 229, 22, {
+        align: 'center',
+        weight: 700,
+        red: dateStr(a) === dateStr(d),
+        whiteOnDark: true,
+      });
     }
     line(16, 239, 384, 239);
     if (cfg.infoWeather) text('濕度 ' + num(w.humidity, '%'), 16, 263, 19, { max: 180 });
@@ -1506,9 +1512,15 @@ function drawInfo18(d) {
   } else {
     line(16, 224, 384, 224);
     if (cfg.infoWeather || cfg.infoLocation)
-      text((cfg.infoLocation ? w.city : '') + (cfg.infoWeather ? ' ' + w.desc : ''), 16, 250, 20, {
-        max: 210,
-      });
+      text(
+        (cfg.infoLocation ? StudioCore.shortLocation(w.city) : '') + (cfg.infoWeather ? ' ' + w.desc : ''),
+        16,
+        250,
+        20,
+        {
+          max: 210,
+        },
+      );
     if (cfg.infoWeather)
       text(num(w.temp, '°', 1), 384, 257, 33, { align: 'right', weight: 700, red: true, max: 145 });
   }

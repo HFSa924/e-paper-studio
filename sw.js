@@ -1,6 +1,6 @@
 /* global clients, caches, self */
-const VERSION = '0.3.0';
-const BUILD = 'studio-0.3.0-r1';
+const VERSION = '0.3.1';
+const BUILD = 'studio-0.3.1-r1';
 const scope = new URL(self.registration.scope);
 const namespace = 'epaper-studio-scope:' + encodeURIComponent(scope.href) + ':';
 const cacheName = namespace + BUILD;
@@ -30,6 +30,7 @@ const assets = [
   'studio/lab.js',
   'studio/developer.js',
   'studio/coastlines.js',
+  'studio/regional-coastlines.js',
   'studio/presentation.js',
   'studio/geo-views.js',
   'studio/frame-renderer.js',
@@ -43,6 +44,7 @@ const assets = [
   'studio/updates.js',
   'studio/interface.js',
   'studio/fonts/studio-serif-tc.woff2',
+  'studio/fonts/studio-ink-tc.woff2',
   'studio/fonts/studio-sans.woff2',
   'firmware/hardware_profiles/nrf52811-ssd1619-bwr.json',
 ].map((path) => new URL(path, scope).href);
