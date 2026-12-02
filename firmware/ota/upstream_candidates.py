@@ -10,14 +10,15 @@ import sys
 import tarfile
 import tempfile
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from nordic import DfuError, key_fingerprint, load_package, load_public_key, require, verify
 from release import (
-    APP_LIMIT, APP_START, FIRMWARE, FLASH, FWID, PAGE, PROFILE, PUBLIC_REFERENCE_KEY, app_image, sha, write_outputs,
+    APP_LIMIT, APP_START, FIRMWARE, FLASH, FWID, PAGE, PROFILE, PUBLIC_REFERENCE_KEY, app_image, sha,
+    validate_vectors, write_outputs,
 )
 
 sys.path.insert(0, str(FIRMWARE))
@@ -65,7 +66,11 @@ def pinned_upstream(repository):
 def stage_source(archive, source, lite):
     source.mkdir()
     with tarfile.open(fileobj=io.BytesIO(archive)) as upstream:
-        upstream.extractall(source, filter="data")
+        # Debian 12 ships Python 3.11 without the extraction filter API.
+        members = upstream.getmembers()
+        require(all((item.isfile() or item.isdir()) and not item.name.startswith("/") and
+                    ".." not in PurePosixPath(item.name).parts for item in members), "Unexpected upstream archive path")
+        upstream.extractall(source, members)
     if not lite:
         return
     shutil.copytree(FIRMWARE / "device", source, dirs_exist_ok=True)
@@ -187,6 +192,7 @@ def verify_candidate(path, key, version):
             package.firmware_version == version and not package.debug and package.boot_validation == 1,
             "Package does not have the expected offline-only DFU metadata")
     require(key_fingerprint(key) != PUBLIC_REFERENCE_KEY, "A separate experimental key is required")
+    validate_vectors(package.image)
     verify(package, key)
     with zipfile.ZipFile(io.BytesIO(package.archive)) as archive:
         entry = json.loads(archive.read("manifest.json"))["manifest"]["application"]
