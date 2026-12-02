@@ -1,5 +1,20 @@
 # 驗證記錄
 
+## V0.1.1 無線部署查核
+
+|狀態|證據|
+|---|---|
+|Implemented|13-byte GATT Profile、DFU 唯讀探索、本機 SHA-256／發布清單、Nordic ZIP 檢查、分區與版本政策、條件式簽署及發布。|
+|Compiled|兩次 GNU Arm Embedded 12.2.1 編譯得到相同研究 ELF 與 application hash。應用 57,212 bytes，候選區剩 132 bytes。|
+|Emulator-tested|72 小時 RTC、整分鐘排程、離線輪播與 BUSY；33 個 FDS 中斷邊界、CRC、兩代設定、十張原生 PNG。預設最短刷新間隔沿用 5 分鐘。|
+|Host／Browser-tested|7 項 OTA 測試包含 Nordic pc-nrfutil 6.1.7 產生的惰性 fixture、錯公鑰、內容篡改、候選分區、單／雙銀行及回退。Studio Chromium 模擬 FE59、權限、SHA-256、日誌與 0x19／AFE 傳圖，測試確認探索沒有寫入 DFU characteristic。|
+|Hardware-confirmed|使用者的 iPhone nRF Connect 讀到 0x19、13 bytes 設定、FE59 與 Without Bonds UUID／屬性。|
+|Hardware-tested|真實設備的 AFE 刷新、自主運行、DFU 安裝、回退和中斷恢復待樣機測試。|
+|Deployment-ready|暫無已核准硬件組合及套件。|
+|Blocked|缺少晶片與面板身份、SoftDevice／Bootloader／分區和信任公鑰證據、原廠相容恢復 ZIP，以及同板版的安裝／中斷恢復驗證。|
+
+## V0.1.0 研究與回歸
+
 |測試|實際結果|涵蓋範圍|
 |---|---|---|
 |arm-none-eabi-gcc 12.2.1 / newlib-nano / LTO|研究 ELF 已連結，Flash 與 RAM 閘門通過|52811 startup、SDK、BLE、FDS、GUI、應用源碼及候選分區；數值見 MEMORY_BUDGET.md|

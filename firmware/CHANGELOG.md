@@ -1,3 +1,9 @@
+# V0.1.1
+
+- 收錄原廠 0x19 的 13-byte 設定、FE59 與 Without Bonds 實機 GATT 證據。
+- 加入研究構建與 Nordic app-only OTA 驗證、條件式簽署、版本及恢復銀行檢查。AFE GATT 版本為 0x1B，既有協議仍為 1。
+- 實機簽署、分區及恢復發布維持 Blocked。原生渲染、五分鐘刷新保護及 FDS 設定行為沿用。
+
 # V0.1.0 · 硬件與渲染增補
 
 - 新增 nRF52811 候選 profile，對應 GATT 13 bytes 和小程序 GPIO 9 bytes，產生共用韌體預設。

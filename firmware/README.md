@@ -1,6 +1,8 @@
-# Autonomous Firmware Engine V0.1.0 · nRF52811 研究版
+# Autonomous Firmware Engine V0.1.1 · nRF52811 研究版
 
 Studio 可把校時、顯示設定和一筆天氣模型資料經 BLE 同步至設備。AFE 透過 RTC、FDS、原生七段字和三色分帶輸出運作。預設完整刷新下限為 5 分鐘，1 分鐘需明確選用實驗策略。賣家標示 nRF52811、1100 mAh 及 Type-C 充電。實機型號、分區和恢復途徑待核實。
+
+V0.1.1 已納入原裝 0x19 的實機 GATT 證據，並在 Studio 設備區提供唯讀 DFU 探索與本機 OTA 指紋檢查。這塊設備已觀察到 FE59 及 Buttonless DFU Without Bonds。發布狀態為 **Blocked**，可用於實機升級及恢復的套件仍待驗證。 [相容性報告](docs/FIRMWARE_COMPATIBILITY.md) · [構建與發布](docs/OTA_BUILD.md) · [iPhone 操作](docs/IOS_DFU_GUIDE.md)
 
 Studio 增補版加入八種抖動 A/B、原生像素與氣象分級比較、位圖編譯器、變數模板和受限開發工具。這些入口與原本的「設備」及「自訂圖片」共用預覽及傳輸流程。硬件欄位、編碼、權限和驗收方式見 [開發增補](docs/DEVELOPMENT_ADDENDUM.md)。
 
@@ -11,11 +13,13 @@ Studio 增補版加入八種抖動 A/B、原生像素與氣象分級比較、位
 ```sh
 ./build.sh
 python3 compile_arm.py
+python3 -B ota/release.py report
+python3 -B tests/ota.py
 node tests/studio-unit.js
 python3 tests/studio.py
 ```
 
-第一步展開固定 commit 的 Nordic / GUI 原始碼，覆蓋 device 與 core，套用 sdk-config.patch，執行主機測試與十張 PNG 的基準比較。下載版附 vendor 原始碼，可離線執行。第二步需要 PATH 中的 arm-none-eabi-gcc、binutils、newlib-nano（本次 GCC 12.2.1）。它從 Keil manifest 取得 sources/includes/defines，以對應 GNU startup 和 linker 產生 build/arm/research.elf 及 research.map，檢查 LOAD sections / RAM 預算並產生 docs/MEMORY_BUDGET.md。第三步使用 Node 驗證 Studio 編解碼。Chromium 測試需 Python Playwright，並可選用 zxing-cpp 驗證實際匯出的 QR。測試透過模擬 GATT 操作真實 Studio 頁面。build 是可再生的暫存目錄。
+研究構建展開固定 commit 的 Nordic / GUI 原始碼，覆蓋 device 與 core，套用 sdk-config.patch，執行主機測試與十張 PNG 的基準比較。ARM 步驟需要 PATH 中的 arm-none-eabi-gcc、binutils、newlib-nano（本次 GCC 12.2.1），從 Keil 的 nRF52811 manifest 產生 build/arm/research.elf 及 research.map 並檢查 Flash／RAM 預算。 `ota/release.py build` 可一次執行構建和研究報告。OTA 的 Python 測試需要 `cryptography`，可加 `AFE_TEST_NRFUTIL` 指定 Nordic 6.1.7 的測試執行檔。Chromium 測試需 Python Playwright，並可選用 zxing-cpp 驗證匯出的 QR，使用模擬 GATT 操作實際 Studio 頁面。
 
 ### 使用研究版 Studio 的同步流程
 
@@ -29,6 +33,7 @@ python3 tests/studio.py
 |core/|RTC rollover、持久記錄格式、刷新間隔、頁面選擇、模擬儲存 journal、RLE decoder|
 |emulator.c、preview.py、previews/|同一個 C DrawGUI 的分帶 callback、PNG 編碼及輸出。雷達走獨立 C RLE 解碼器，輸入是標明 synthetic 的快取測試圖。|
 |tests/|實際 FDS 介面的 Mock、掉電、CRC、排程、模擬 GATT、PNG 基準|
+|ota/|唯讀 ZIP 檢查、Secure DFU 簽章校驗、相容性關卡及核准發布清單|
 |docs/|上游與硬件研究、記憶體實測連結結果、協議、功耗模型及實機驗收表|
 |../afe.js、../index.html、../sw.js|現有 Studio 頁面的增量式管理、ACK、舊韌體 fallback 及離線 shell|
 

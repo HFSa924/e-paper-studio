@@ -5,10 +5,22 @@
   "flashKiB": 192,
   "ramKiB": 24,
   "batteryMah": 1100,
-  "panel": {"inches": 4.2, "width": 400, "height": 300, "palette": "BWR", "driver": "SSD1619", "modelId": 2},
+  "panel": {"inches": 4.2, "width": 400, "height": 300, "palette": "BWR", "driver": "SSD1619_420_BWR", "modelId": 2},
   "legacyVersion": 25,
-  "fullConfiguration": "1413060504030202FF12070100",
+  "fullConfiguration": "1413060504030202FF12070000",
   "miniProgramGpio": "141306050403020712",
+  "evidence": {
+    "gatt": {
+      "source": "User-supplied nRF Connect for iOS observation",
+      "epdService": "62750001-d828-918d-fb46-b6c11c675aec",
+      "command": {"uuid": "62750002-d828-918d-fb46-b6c11c675aec", "properties": ["write", "writeWithoutResponse", "notify"]},
+      "version": {"uuid": "62750003-d828-918d-fb46-b6c11c675aec", "properties": ["read"], "hex": "19"},
+      "dfuService": "0000fe59-0000-1000-8000-00805f9b34fb",
+      "buttonless": {"uuid": "8ec90003-f315-4f60-9fb8-838830daea50", "properties": ["write", "indicate"]}
+    },
+    "sellerLabel": ["target", "flashKiB", "ramKiB", "batteryMah", "panel.inches", "USB Type-C charging"],
+    "unverified": ["FICR and PCB revision", "panel controller marking and waveform", "SoftDevice", "Bootloader and trust key", "Flash layout", "signed recovery"]
+  },
   "upstream": {
     "buildRevision": "7e3196193997bd6a4644610c41d54a76eff88760",
     "legacyRevision": "eba22468c44e089d19d51c56cfebb6730cf359b1"
