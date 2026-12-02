@@ -16,6 +16,14 @@ def keil_path(path):
     return str(Path("Keil") / path.replace("\\", "/"))
 
 
+def arm_environment():
+    env = os.environ.copy()
+    for name in ("C_INCLUDE_PATH", "LIBRARY_PATH"):
+        if "AFE_ARM_" + name in env:
+            env[name] = env["AFE_ARM_" + name]
+    return env
+
+
 def compile_application(source, *, lite=False, reference_layout=False, hardware_startup=False):
     source = source.resolve()
     targets = ET.parse(source / "Keil/EPD-nRF52.uvprojx").findall(".//Target")
@@ -38,10 +46,7 @@ def compile_application(source, *, lite=False, reference_layout=False, hardware_
         defines.extend(("AFE_LITE=1", "__HEAP_SIZE=4096"))
     flags += ["-D" + value for value in defines]
     flags += ["-I" + keil_path(path) for path in controls.findtext("IncludePath").split(";") if path]
-    env = os.environ.copy()
-    for name in ("C_INCLUDE_PATH", "LIBRARY_PATH"):
-        if "AFE_ARM_" + name in env:
-            env[name] = env["AFE_ARM_" + name]
+    env = arm_environment()
 
     def gcc(*args):
         subprocess.run(["arm-none-eabi-gcc", *args], check=True, cwd=source, env=env)

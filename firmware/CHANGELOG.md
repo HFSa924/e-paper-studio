@@ -1,3 +1,9 @@
+# AFE Lite · Owner SWD and Secure DFU
+
+- 以 Nordic 原版驗證程式建構 nRF52811／S112 自有 Bootloader，驗證 App-only 更新和開機簽章。
+- 編譯並檢查完整 192 KiB Flash、雙份 settings、SoftDevice、App 和配套 P‑256 OTA，保留原版 FDS 分區與 SSD1619 App。
+- 提供 J-Link／DAPLink 燒錄指南、可重現構建及 GitHub Actions 驗證。實機狀態待驗。
+
 # AFE Lite · Experimental Direct OTA
 
 - 加入接受單銀行風險的審核流程。已授權簽署的 ZIP 通過實機身份、公鑰、映像、分區及版本驗證後才匯出。

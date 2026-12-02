@@ -8,6 +8,8 @@ AFE Lite 將同一 AFE 協議移植至固定的 EPD-nRF5 v1.9 SDK 與 SSD1619 �
 
 Experimental Direct OTA 支援明確接受永久損壞風險後，以可信簽署的 Application-only ZIP 審核單銀行樣機部署。公開 CI 產出實際 ARM 的 manifest、記憶體圖與校驗碼。`NRF_EPD_A2BB` 的已安裝 Bootloader 簽章仍待核實。 [Experimental 審核與 iPhone 指南](docs/EXPERIMENTAL_DIRECT_OTA.md)
 
+自有 SWD 構建使用獨立 P‑256 Bootloader 和原有 SSD1619 AFE Lite App。產物包括 192 KiB 合併 HEX／BIN、出廠 settings 及簽署的 Application-only OTA。首次核對及燒錄使用 J-Link 或 DAPLink，後續更新使用同一所有者金鑰。 [自有 SWD／Secure DFU 指南](docs/OWNER_SWD_DFU.md)
+
 Studio 增補版加入八種抖動 A/B、原生像素與氣象分級比較、位圖編譯器、變數模板和受限開發工具。這些入口與原本的「設備」及「自訂圖片」共用預覽及傳輸流程。硬件欄位、編碼、權限和驗收方式見 [開發增補](docs/DEVELOPMENT_ADDENDUM.md)。
 
 ### 取得與重現

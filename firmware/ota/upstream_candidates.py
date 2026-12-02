@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from nordic import DfuError, key_fingerprint, load_package, load_public_key, require
+from nordic import key_fingerprint, load_package, load_public_key, require
 from release import (
     APP_LIMIT, APP_START, FIRMWARE, FLASH, FWID, PAGE, PROFILE, PUBLIC_REFERENCE_KEY, app_image, sha,
     validate_vectors, write_outputs,
@@ -82,26 +82,30 @@ def stage_source(archive, source, lite):
 
 
 def hex_records(body):
-    """Read the pinned reference HEX files, checking bytes and record addresses."""
-    records, base = {}, 0
+    """Read Intel HEX without accepting ambiguous addresses or trailing records."""
+    records, base, eof = {}, 0, False
     for row in body.decode("ascii").splitlines():
-        require(row.startswith(":"), "Malformed reference Intel HEX line")
+        require(not eof and re.fullmatch(r":[0-9a-fA-F]{10,520}", row) and len(row) % 2 == 1,
+                "Malformed Intel HEX line or data after EOF")
         data = bytes.fromhex(row[1:])
         length, offset, kind = data[0], int.from_bytes(data[1:3], "big"), data[3]
         require(len(data) == length + 5 and sum(data) % 256 == 0, "Invalid reference Intel HEX checksum")
         if kind == 0:
+            require(offset + length <= 0x10000, "Intel HEX data crosses a record address window")
             for index, value in enumerate(data[4:-1]):
                 address = base + offset + index
                 require(address not in records, "Overlapping reference HEX data")
                 records[address] = value
         elif kind == 1:
-            return records
+            require(length == 0 and offset == 0, "Invalid Intel HEX EOF")
+            eof = True
         elif kind in (2, 4):
             require(length == 2 and offset == 0, "Invalid reference Intel HEX address")
             base = int.from_bytes(data[4:6], "big") << (4 if kind == 2 else 16)
         else:
-            require(kind in (3, 5), "Invalid reference Intel HEX record")
-    raise DfuError("Missing reference Intel HEX EOF")
+            require(kind in (3, 5) and length == 4 and offset == 0, "Invalid Intel HEX start-address record")
+    require(eof, "Missing Intel HEX EOF")
+    return records
 
 
 def reference_report(repository, source):
