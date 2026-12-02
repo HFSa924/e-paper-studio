@@ -562,6 +562,10 @@ void DrawGUI(gui_data_t* data, buffer_callback callback, void* callback_data) {
     transformTime(data->timestamp, &tm);
 
     Adafruit_GFX gfx;
+#if defined(AFE_LITE)
+    /* The static buffer bounds the strip height for the fixed BWR panel. */
+    GFX_begin_3c(&gfx, data->width, data->height, data->height);
+#else
     int16_t ph = (__HEAP_SIZE - 512) / (data->width / 8);
 
     if (data->color == 2)
@@ -570,6 +574,7 @@ void DrawGUI(gui_data_t* data, buffer_callback callback, void* callback_data) {
         GFX_begin_4c(&gfx, data->width, data->height, ph);
     else
         GFX_begin(&gfx, data->width, data->height, ph);
+#endif
 
     if (!gfx.buffer) return;
     GFX_firstPage(&gfx);

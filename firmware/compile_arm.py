@@ -32,10 +32,12 @@ def compile_application(source, *, lite=False, reference_layout=False, hardware_
     if hardware_startup:
         # The Keil target also supports DK emulation, whose startup can write UICR.
         defines = [value for value in defines if value not in {"CONFIG_GPIO_AS_PINRESET", "DEVELOP_IN_NRF52840"}]
+    if lite:
+        # The SSD1619 renderer has a static strip and does not use the Keil GUI heap.
+        defines = [value for value in defines if not value.startswith("__HEAP_SIZE=")]
+        defines.extend(("AFE_LITE=1", "__HEAP_SIZE=4096"))
     flags += ["-D" + value for value in defines]
     flags += ["-I" + keil_path(path) for path in controls.findtext("IncludePath").split(";") if path]
-    if lite:
-        flags.append("-DAFE_LITE=1")
     env = os.environ.copy()
     for name in ("C_INCLUDE_PATH", "LIBRARY_PATH"):
         if "AFE_ARM_" + name in env:

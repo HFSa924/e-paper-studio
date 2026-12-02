@@ -17,6 +17,8 @@ python3 hardware_profiles/generate.py build/hardware_profile.h
 (cd build && patch -s -p1 < ../sdk-config.patch)
 cc -std=c11 -Os -D__HEAP_SIZE=2112 -Ibuild/GUI build/GUI/*.c emulator.c -o build/emulator
 python3 preview.py --check
+cc -std=c11 -Os -DAFE_LITE -Ibuild/GUI build/GUI/*.c emulator.c -o build/emulator-lite
+python3 preview.py --check --emulator build/emulator-lite
 cc -std=c11 -Wall -Wextra -Werror -Icore tests/core.c core/journal.c -o build/test-core
 build/test-core
 sha256sum -c tests/screenshots.sha256
