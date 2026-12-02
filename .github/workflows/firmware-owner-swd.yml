@@ -1,0 +1,50 @@
+name: AFE owner SWD and Secure DFU
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/firmware-owner-swd.yml'
+      - 'firmware/**'
+  pull_request:
+    paths:
+      - '.github/workflows/firmware-owner-swd.yml'
+      - 'firmware/**'
+
+permissions:
+  contents: read
+
+jobs:
+  owner-image:
+    runs-on: ubuntu-latest
+    container: debian:12
+    timeout-minutes: 15
+    steps:
+      - name: Install pinned compilers and local verification tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git gcc libc6-dev make patch python3 python3-cryptography \
+            gcc-arm-none-eabi=15:12.2.rel1-1 binutils-arm-none-eabi=2.40-2+18+b1 \
+            libnewlib-arm-none-eabi=3.3.0-1.3+deb12u1 libnewlib-dev=3.3.0-1.3+deb12u1
+      - uses: actions/checkout@v6
+      - name: Fetch the Nordic SDK and packaging tool
+        run: |
+          curl --fail --location --silent --show-error --retry 3 \
+            https://developer.nordicsemi.com/nRF5_SDK/nRF5_SDK_v17.x.x/nRF5_SDK_17.1.0_ddde560.zip -o /tmp/afe-owner-sdk.zip
+          curl --fail --location --silent --show-error --retry 3 \
+            https://github.com/NordicSemiconductor/pc-nrfutil/releases/download/v6.1.7/nrfutil-linux -o /tmp/afe-owner-nrfutil
+          chmod +x /tmp/afe-owner-nrfutil
+      - name: Build and verify factory and OTA with an isolated CI key
+        run: |
+          afe_ci_key_dir="$(mktemp -d)"
+          trap 'rm -rf -- "$afe_ci_key_dir"' EXIT
+          python3 -B firmware/ota/owner_swd.py generate-key "$afe_ci_key_dir/owner.pem"
+          python3 -B firmware/ota/owner_swd.py build --sdk-zip /tmp/afe-owner-sdk.zip --nrfutil /tmp/afe-owner-nrfutil \
+            --signing-key "$afe_ci_key_dir/owner.pem" --output firmware/build/owner-ci
+          python3 -B firmware/tests/owner_swd.py firmware/build/owner-ci --micro-ecc firmware/build/vendor/micro-ecc-v2
+          (cd firmware/build/owner-ci && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: AFE-owner-SWD-CI-verification
+          path: firmware/build/owner-ci/manifest.json
+          if-no-files-found: error
