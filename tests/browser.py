@@ -573,6 +573,7 @@ def test_firmware_manager(browser, url):
     page.locator('#connect').click()
     page.wait_for_function('readyDevice()')
     navigation(page, 'device', 'firmwareManager')
+    page.wait_for_function("$('fwVersion').textContent === '0x19'")
     assert page.locator('#fwVersion').inner_text() == '0x19'
     assert page.locator('#fwAfe').inner_text() == 'Legacy'
     assert 'SSD1619_420_BWR' in page.locator('#fwHardware').inner_text()

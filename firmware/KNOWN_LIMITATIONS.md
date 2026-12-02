@@ -1,5 +1,6 @@
-# V0.1.0 驗證界線
+# V0.1.1 驗證界線
 
+- 實機已觀察到 0x19 的 FE59／Buttonless Without Bonds 入口。已安裝 Bootloader 的信任公鑰、SoftDevice、Flash 分區、實際原廠映像及回退仍無足夠證據，發布為 Blocked。 [OTA 相容性](docs/FIRMWARE_COMPATIBILITY.md)
 - 所有顯示品質、功耗、RTC 漂移、真正的 SPI / BUSY 時長、長期殘影、外置 RTC / Flash、充電狀態及實機 OTA 皆未驗證。研究型 ELF 經連結；尚未在 MCU 上執行。
 - 已實作 RTC epoch、分鐘 offset、12/24 小時、星期、原生農曆 / 節氣、ISO 週計算。RTC 每次取樣須短於一次完整的 24-bit wrap。完全失電後時間無效；軟重啟亦保守要求同步。未實作提前準備畫面、漂移校正、實體完成誤差百分位或光學完成判斷。
 - AFE lifetime 計數從本次開機開始；無跨掉電終身磨耗計數。局刷始終停用；維護刷新沒有經面板驗證的專屬波形。低電壓 / 溫度閾值預設未校準。使用者直接選的上游 clock、picture 與 raw commands 沿用 legacy 行為，自主限頻適用於 INFO 與其本地輪播。
