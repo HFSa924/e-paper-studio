@@ -1,6 +1,6 @@
 /* global clients, caches, self */
-const VERSION = '0.3.2';
-const BUILD = 'studio-0.3.2-r1';
+const VERSION = '0.3.3';
+const BUILD = 'studio-0.3.3-r1';
 const scope = new URL(self.registration.scope);
 const namespace = 'epaper-studio-scope:' + encodeURIComponent(scope.href) + ':';
 const cacheName = namespace + BUILD;
@@ -18,6 +18,7 @@ const assets = [
   'studio/core/refresh.mjs',
   'studio/core/settings.mjs',
   'studio/core/device.mjs',
+  'studio/core/firmware.mjs',
   'studio/core/providers.mjs',
   'studio/core/geography.mjs',
   'studio/core/personal.mjs',
@@ -31,6 +32,7 @@ const assets = [
   'studio/editors.js',
   'studio/lab.js',
   'studio/developer.js',
+  'studio/firmware-manager.js',
   'studio/coastlines.js',
   'studio/regional-coastlines.js',
   'studio/presentation.js',
@@ -50,6 +52,7 @@ const assets = [
   'studio/fonts/studio-ink-tc.woff2',
   'studio/fonts/studio-sans.woff2',
   'firmware/hardware_profiles/nrf52811-ssd1619-bwr.json',
+  'firmware/ota/catalog.json',
 ].map((path) => new URL(path, scope).href);
 const keys = new Set(assets);
 const index = assets[0];

@@ -40,6 +40,7 @@ const deviceSession = new StudioCore.DeviceSession({
     if (gate) settleGate(false);
     afeDisconnected();
     developerDisconnected();
+    firmwareDisconnected();
     refreshQueue.cancelPending();
     appState.update('refresh', { phase: 'IDLE', pending: null });
     if (manual) {

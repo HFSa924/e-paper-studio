@@ -170,6 +170,7 @@ function updateUI() {
   $('sync').disabled = fetching;
   $('progress').hidden = !busy || !runInfo;
   afeUI(ready, locked);
+  if (workspacePanel('firmwareManager').open) updateFirmwareManager(ready, locked);
   if (workspacePanel('developer').open) developerUI(connected, locked);
   else {
     $('devReboot').disabled = true;
@@ -531,6 +532,7 @@ async function startStudio() {
   bindLabAddendum();
   bindTemplateEditor();
   bindDeveloper();
+  bindFirmwareManager();
   bindLab();
   bindSafe();
   bindDisplay16();

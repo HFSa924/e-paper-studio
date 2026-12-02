@@ -1,5 +1,10 @@
 # 測試與驗收
 
+## V0.3.3 韌體管理
+
+- Chromium 模擬原廠 0x19。唯讀探索可區分 FE59 Without Bonds、權限及斷線，對 DFU characteristic 的寫入及訂閱次數為零。本機 ZIP SHA-256 與紀錄、狀態及手機寬度檢查均通過。
+- 20 項 Node 測試、17 個 400 × 300 渲染及 Legacy／AFE GATT 回歸通過。個別實機及研究構建證據另見 [AFE V0.1.1 驗證](../firmware/docs/VERIFICATION.md)。
+
 ## V0.3.2 工作台及輪播
 
 - Chromium 在手機直向、手機橫向、平板及桌面尺寸檢查單頁工作台。手機觸控模擬拖曳排序和縮放，並驗證分鐘數輸入、空白填滿、超時提示以及原設定保留。

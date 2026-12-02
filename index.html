@@ -4,7 +4,7 @@
     <link rel="icon" href="data:," />
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>E-Paper Studio V0.3.2</title>
+    <title>E-Paper Studio V0.3.3</title>
     <link rel="stylesheet" href="studio/base.css" />
     <link rel="stylesheet" href="studio/addendum.css" />
     <meta name="theme-color" content="#eeeae2" />
@@ -16,7 +16,7 @@
       <aside class="side-rail">
         <div class="brand">
           <span class="brand-icon" aria-hidden="true"></span>
-          <div><strong>E-Paper Studio</strong><small>V0.3.2</small></div>
+          <div><strong>E-Paper Studio</strong><small>V0.3.3</small></div>
         </div>
         <nav class="primary-nav" aria-label="工作台捷徑">
           <button data-view="home" aria-current="location"><span aria-hidden="true">◫</span>預覽</button>
@@ -807,7 +807,7 @@
                 </div>
                 <label>配置 HEX（唯讀）</label>
                 <div class="log" id="config">尚未讀取</div>
-                <p class="note">限定 Driver 0x02 / SSD1619 三色 400×300，不修改 GPIO、不升級韌體。</p>
+                <p class="note">顯示控制適用於 Driver 0x02 / SSD1619 三色 400 × 300。</p>
                 <div class="row">
                   <button id="calendarReset" disabled>恢復原生日曆</button
                   ><button id="nativeClock" disabled>原生時鐘模式</button
@@ -895,6 +895,47 @@
                   <div id="refreshSummary" class="note" role="status"></div>
                 </details>
               </div>
+            </details>
+            <details class="workspace-fold" data-panel="firmwareManager">
+              <summary data-tab="firmwareManager">韌體管理</summary>
+              <section class="section studio-tools" id="firmwareManager">
+                <dl class="summary-list">
+                  <div><dt>目前韌體</dt><dd id="fwVersion">等待連線</dd></div>
+                  <div><dt>顯示配置</dt><dd id="fwHardware">等待連線</dd></div>
+                  <div><dt>自主韌體</dt><dd id="fwAfe">等待連線</dd></div>
+                  <div><dt>Secure DFU</dt><dd id="fwDfu">等待查核</dd></div>
+                  <div><dt>OTA 發布狀態</dt><dd id="fwRelease" role="status">載入相容性清單</dd></div>
+                </dl>
+                <div class="row">
+                  <button type="button" id="fwInspect" disabled>唯讀探索 DFU 服務</button>
+                  <button type="button" id="fwRecord" disabled>記錄現在版本與能力</button>
+                </div>
+                <pre id="fwGatt" hidden></pre>
+                <p class="note" id="fwReference">
+                  NRF_EPD_A2BB 的 iPhone 實機紀錄已顯示 FE59 與 Buttonless DFU Without Bonds。
+                  晶片型號、SoftDevice、Bootloader 公鑰和恢復套件仍待核對。
+                </p>
+                <details class="workspace-details">
+                  <summary>查核 OTA ZIP</summary>
+                  <label for="fwZip">選擇本機 Nordic DFU ZIP</label>
+                  <input id="fwZip" type="file" accept=".zip,application/zip" />
+                  <p id="fwChecksum" class="note" role="status">SHA-256 會在瀏覽器內計算。</p>
+                  <ul id="fwPackages" hidden></ul>
+                </details>
+                <details class="workspace-details">
+                  <summary>iPhone 安裝、恢復與驗收</summary>
+                  <p class="note">
+                    目前請在 Nordic nRF Connect for Mobile 儲存服務與版本紀錄。套件通過相容性檢查後，
+                    使用 Nordic 工具選取已核對的 ZIP；升級和恢復後重新連線，分別核對版本、顯示與離線運作。
+                  </p>
+                  <p><a href="https://github.com/HFSa924/e-paper-studio/blob/main/firmware/docs/IOS_DFU_GUIDE.md">查看 iPhone 操作及恢復步驟</a></p>
+                </details>
+                <details class="workspace-details">
+                  <summary>韌體查核紀錄</summary>
+                  <pre id="fwLog">尚無紀錄</pre>
+                  <button type="button" id="fwExport" disabled>匯出本機紀錄</button>
+                </details>
+              </section>
             </details>
             <details class="workspace-fold" data-panel="lab">
               <summary data-tab="lab">Display Lab</summary>
@@ -1248,7 +1289,7 @@
                   <dl class="summary-list">
                     <div>
                       <dt>目前版本</dt>
-                      <dd id="updateCurrent">V0.3.2</dd>
+                      <dd id="updateCurrent">V0.3.3</dd>
                     </div>
                     <div>
                       <dt>最新版本</dt>

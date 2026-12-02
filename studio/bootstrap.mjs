@@ -3,6 +3,7 @@ import * as automation from './core/automation.mjs';
 import * as refresh from './core/refresh.mjs';
 import * as settings from './core/settings.mjs';
 import * as device from './core/device.mjs';
+import * as firmware from './core/firmware.mjs';
 import * as providers from './core/providers.mjs';
 import * as geography from './core/geography.mjs';
 
@@ -15,6 +16,7 @@ globalThis.StudioCore = Object.freeze({
   ...refresh,
   ...settings,
   ...device,
+  ...firmware,
   ...providers,
   ...geography,
   ...personal,
@@ -29,6 +31,7 @@ const scripts = [
   './editors.js',
   './lab.js',
   './developer.js',
+  './firmware-manager.js',
   '../afe.js',
   './coastlines.js',
   './regional-coastlines.js',

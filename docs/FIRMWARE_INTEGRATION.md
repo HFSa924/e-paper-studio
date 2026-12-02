@@ -9,6 +9,7 @@ Studio 先探索 EPD 服務、版本與能力。0x19 保持 Legacy 路徑。有�
 |時間有效性、最小刷新週期、BUSY、去重|已實作並測試。顯示耗時、面板壽命及功耗仍待量測。|
 |外部快取、圖元、資產編譯|Studio 可渲染及匯出圖像。AFE 的 RAM 解碼演示使用有限緩衝。任意 MCU 模板、大量資產存儲及新交易 schema 仍待擴充。|
 |分區與發布|編譯使用候選 layout。需確認晶片、SoftDevice、Bootloader、FDS 位置、面板、簽署及還原途徑才可鎖定實機發布。|
+|Secure DFU|已記錄 0x19 的 FE59／Without Bonds 實機入口。Studio 可唯讀探索與查核本機 ZIP。已安裝 Bootloader 的金鑰、版本規則及恢復包尚待驗證。 [相容性報告](../firmware/docs/FIRMWARE_COMPATIBILITY.md)|
 
 MCU 顯示路徑使用原生 GUI、SSD16xx 完整刷新及 1,600-byte strip。RTC 在持續供電下可排程。重啟後若沒有可信時間來源，會顯示需要校時。每分鐘刷新是實驗選項，標準資訊間隔採 5 分鐘。全斷電時間、USB 資料能力及外置 SPI Flash 仍缺硬件證據。 [記憶體與開發](../firmware/README.md) · [實機驗收](../firmware/docs/HARDWARE_ACCEPTANCE.md)
 

@@ -544,6 +544,65 @@ def test_macao_calendar(browser, url):
     assert '尚未收錄' in page.locator('#calendarHolidays').inner_text()
     context.close()
 
+
+def test_firmware_manager(browser, url):
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, service_workers='block')
+    page = context.new_page()
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.add_init_script('window.mockLegacy=true;' + BLE_MOCK.replace('255,18,7,1,0', '255,18,7,0,0'))
+    visit(page, url)
+    page.evaluate("""async () => {
+      preferences.connectMode='only';
+      const deviceMock=await navigator.bluetooth.requestDevice();
+      const real=deviceMock.gatt.getPrimaryService;
+      const fe59=StudioCore.SECURE_DFU_SERVICE;
+      window.dfuVisible=true;
+      window.dfuWrites=0;
+      deviceMock.gatt.getPrimaryService=async uuid=>{
+        if(uuid!==fe59) return real(uuid);
+        if(!dfuVisible) throw new DOMException('', 'SecurityError');
+        return {uuid:fe59,getCharacteristics:async()=>[{
+          uuid:'8ec90003-f315-4f60-9fb8-838830daea50',
+          properties:{write:true,indicate:true},
+          writeValue:()=>{dfuWrites++;},
+          startNotifications:()=>{dfuWrites++;}
+        }]};
+      };
+    }""")
+    page.locator('#connect').click()
+    page.wait_for_function('readyDevice()')
+    navigation(page, 'device', 'firmwareManager')
+    assert page.locator('#fwVersion').inner_text() == '0x19'
+    assert page.locator('#fwAfe').inner_text() == 'Legacy'
+    assert 'SSD1619_420_BWR' in page.locator('#fwHardware').inner_text()
+    assert '1413060504030202FF12070000' in page.locator('#fwHardware').inner_text()
+    page.wait_for_function("$('fwRelease').textContent.startsWith('Blocked')")
+    page.locator('#fwInspect').click()
+    page.wait_for_function("$('fwDfu').textContent.includes('Without Bonds')")
+    assert 'write, indicate' in page.locator('#fwGatt').inner_text()
+    assert page.evaluate('dfuWrites === 0 && JSON.stringify(writes) === "[[1]]"')
+    page.locator('#fwRecord').click()
+    page.locator('#firmwareManager').get_by_text('查核 OTA ZIP', exact=True).click()
+    data = b'A local fixture that cannot be installed'
+    page.locator('#fwZip').set_input_files({'name': 'unlisted.zip', 'mimeType': 'application/zip', 'buffer': data})
+    page.wait_for_function("hash => $('fwChecksum').textContent.includes(hash)", arg=sha256(data).hexdigest())
+    assert '未列入' in page.locator('#fwChecksum').inner_text()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    page.evaluate('dfuVisible=false')
+    page.locator('#fwInspect').click()
+    page.wait_for_function("$('fwDfu').textContent.includes('未授權')")
+    navigation(page, 'home')
+    page.locator('#connect').click()
+    assert page.evaluate('firmwareDiscovery===null && dfuWrites===0 && writes.length===1')
+    page.reload()
+    loaded(page)
+    navigation(page, 'device', 'firmwareManager')
+    page.get_by_text('韌體查核紀錄', exact=True).click()
+    assert '版本 0x19' in page.locator('#fwLog').inner_text()
+    assert not errors, errors
+    context.close()
+
 def test_update(browser, url):
     context = browser.new_context()
     page = context.new_page()
@@ -709,6 +768,7 @@ def main():
         test_weather_imagery(browser, url)
         test_timeline(browser, url)
         test_macao_calendar(browser, url)
+        test_firmware_manager(browser, url)
         test_update(browser, url)
         golden = test_golden(browser, url)
         print(json.dumps({
@@ -721,6 +781,7 @@ def main():
             'hko_ranges_history_and_cloud_fallback': 'passed',
             'timeline_touch_and_ble': 'passed',
             'macao_public_holidays': 'passed',
+            'firmware_manager_read_only': 'passed',
             'photo_overlay_worker': 'passed',
             'font_failure_fallback': 'passed',
             'offline_shell_and_scoped_cache_clear': 'passed',

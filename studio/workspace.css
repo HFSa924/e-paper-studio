@@ -651,6 +651,9 @@ h3 {
 .desk-details > summary {
   font-size: 13px;
 }
+#firmwareManager :is(#fwChecksum, #fwPackages) {
+  overflow-wrap: anywhere;
+}
 .page-tools {
   margin: 12px 0;
 }

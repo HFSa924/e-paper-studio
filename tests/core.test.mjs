@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AppStore, normalizeError } from '../studio/core/state.mjs';
-import { DeviceSession, decodeNotification } from '../studio/core/device.mjs';
+import { DeviceSession, decodeNotification, SECURE_DFU_SERVICE } from '../studio/core/device.mjs';
+import { approvedFirmwareCatalog, matchFirmwareFile, firmwareGattMatch } from '../studio/core/firmware.mjs';
 import { DataSources, PublicHttp, retryAfter } from '../studio/core/providers.mjs';
 import { eligibleAt, nextBoundary, nextClockSlot, Playlist, timelineLayout } from '../studio/core/automation.mjs';
 import { RefreshQueue, LatencyEstimate, protectionSeconds } from '../studio/core/refresh.mjs';
@@ -152,6 +153,58 @@ test('refresh queue serializes newest work, enforces cooldown, and expires stale
   latency.sample(22000);
   assert.equal(latency.lead(), 32000);
   assert.equal(protectionSeconds('experimental', 180), 45);
+});
+
+test('DFU discovery uses GATT metadata and discards a result from a previous connection', async () => {
+  const pending = deferred();
+  let connectionError;
+  const server = {
+    connected: true,
+    getPrimaryService: async (uuid) => {
+      assert.equal(uuid, SECURE_DFU_SERVICE);
+      if (connectionError) throw new DOMException('', connectionError);
+      return { uuid, getCharacteristics: () => pending.promise };
+    },
+  };
+  const session = new DeviceSession({ publish: () => {} });
+  session.target = { gatt: server };
+  session.phase = 'READY';
+  const scan = session.inspectDfu();
+  pending.resolve([{
+    uuid: '8ec90003-f315-4f60-9fb8-838830daea50', properties: { write: true, indicate: true },
+    writeValue() { assert.fail('metadata discovery cannot trigger DFU'); },
+  }]);
+  assert.equal((await scan).state, 'without-bonds');
+  const obsolete = session.inspectDfu();
+  session.epoch++;
+  assert.equal((await obsolete).state, 'disconnected');
+  for (const [error, expected] of [['SecurityError', 'permission'], ['NotFoundError', 'not-visible']]) {
+    connectionError = error;
+    assert.equal((await session.inspectDfu()).state, expected);
+  }
+});
+
+test('Firmware Manager requires a qualified release, exact ZIP checksum/size and matching live GATT', () => {
+  const profileId = 'target';
+  const download = { role: 'application', name: 'update.zip', bytes: 765, sha256: 'a'.repeat(64) };
+  const recovery = { role: 'recovery', name: 'recovery.zip', bytes: 832, sha256: 'b'.repeat(64) };
+  const release = {
+    schema: 1, profileId, version: '0.1.1', status: 'Deployment-ready', boardRevision: 'ref',
+    configurationPrefix: '1413060504030202FF1207', tested: true, packages: [download, recovery],
+    bootloaderSha256: 'c'.repeat(64), signerSha256: 'd'.repeat(64), stockGattVersion: 25, afeGattVersion: 27,
+    softDeviceFwid: 0x126, hardwareVersion: 52, applicationVersion: 27, recoveryVersion: 28,
+  };
+  const releases = approvedFirmwareCatalog({ schema: 1, profileId, releases: [
+    { ...release, status: 'Blocked' }, { ...release, tested: false }, { ...release, packages: [download] }, release,
+  ] }, profileId);
+  assert.deepEqual(releases, [release]);
+  assert.equal(matchFirmwareFile(releases, download.sha256, 1), null);
+  assert.equal(matchFirmwareFile(releases, download.sha256, download.bytes).file, download);
+  const live = { configuration: '1413060504030202FF12070000', firmware: 25, afe: false, dfu: 'without-bonds' };
+  assert.equal(firmwareGattMatch(release, download, live), true);
+  assert.equal(firmwareGattMatch(release, download, { ...live, dfu: 'permission' }), false);
+  assert.equal(firmwareGattMatch(release, recovery, live), false);
+  assert.equal(firmwareGattMatch(release, recovery, { ...live, firmware: 27, afe: true }), true);
 });
 
 test('providers run independently, deduplicate, discard superseded work, and honor 429 and 403', async () => {

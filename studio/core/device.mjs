@@ -6,6 +6,23 @@ const SERVICE = BASE + '01' + suffix;
 const WRITE = BASE + '02' + suffix;
 const VERSION = BASE + '03' + suffix;
 const CAPABILITIES = BASE + '04' + suffix;
+export const SECURE_DFU_SERVICE = '0000fe59-0000-1000-8000-00805f9b34fb';
+const BUTTONLESS = '8ec90003-f315-4f60-9fb8-838830daea50';
+const BUTTONLESS_BONDED = '8ec90004-f315-4f60-9fb8-838830daea50';
+
+function summarizeDfu(service, characteristics) {
+  const found = characteristics.map(({ uuid, properties }) => ({
+    uuid: uuid.toLowerCase(),
+    properties: ['write', 'writeWithoutResponse', 'indicate', 'notify'].filter((name) => properties?.[name]),
+  }));
+  const entry = found.find(({ uuid }) => uuid === BUTTONLESS || uuid === BUTTONLESS_BONDED);
+  const state =
+    !entry ? 'service-only'
+      : !entry.properties.includes('write') || !entry.properties.includes('indicate') ? 'unexpected-properties'
+      : entry.uuid === BUTTONLESS ? 'without-bonds'
+      : 'with-bonds';
+  return { state, uuid: service.uuid, characteristics: found };
+}
 
 function bounded(task, ms, stage) {
   let timer;
@@ -93,7 +110,7 @@ export class DeviceSession {
           // Call from the button handler to keep user activation on mobile browsers.
           pendingTarget = await bluetooth.requestDevice({
             filters: [{ namePrefix: 'NRF_EPD' }],
-            optionalServices: [SERVICE],
+            optionalServices: [SERVICE, SECURE_DFU_SERVICE],
           });
           check();
           this.target = pendingTarget;
@@ -179,6 +196,26 @@ export class DeviceSession {
       this.job = null;
     });
     return this.job;
+  }
+
+  async inspectDfu() {
+    const epoch = this.epoch;
+    const server = this.target?.gatt;
+    if (this.phase !== 'READY' || !server?.connected) return { state: 'disconnected' };
+    try {
+      const service = await bounded(server.getPrimaryService(SECURE_DFU_SERVICE), 5000, '探索 Secure DFU');
+      if (this.epoch !== epoch || !server.connected) return { state: 'disconnected' };
+      if (service.uuid.toLowerCase() !== SECURE_DFU_SERVICE) return { state: 'not-visible' };
+      // Discover ATT metadata only. No indication subscription, DFU writes or operating mode changes.
+      const characteristics = await bounded(service.getCharacteristics(), 5000, '探索 Buttonless DFU');
+      if (this.epoch !== epoch || !server.connected) return { state: 'disconnected' };
+      return summarizeDfu(service, characteristics);
+    } catch (error) {
+      if (this.epoch !== epoch || !server.connected) return { state: 'disconnected' };
+      if (error?.name === 'SecurityError') return { state: 'permission' };
+      if (error?.name === 'NotFoundError') return { state: 'not-visible' };
+      return { state: 'error' };
+    }
   }
 
   async write(data, { channel = this.channel, response = true } = {}) {
