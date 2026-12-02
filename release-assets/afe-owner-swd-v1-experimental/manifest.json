@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "mode": "owner-swd",
+  "hardwareTested": false,
+  "profile": "nrf52811-ssd1619-bwr-420",
+  "expectedConfiguration": "1413060504030202FF12070000",
+  "compiler": "arm-none-eabi-gcc (15:12.2.rel1-1) 12.2.1 20221205",
+  "upstreamRevision": "eba22468c44e089d19d51c56cfebb6730cf359b1",
+  "sdkSha256": "5bfe38e744c39fd7f30e10077ba12df306ef91f368894795d6a3e7a62dc68061",
+  "microEccRevision": "08896c7872c861617a1800de314efe29b7a6961b",
+  "factoryDfuVersion": 27,
+  "factoryBootloaderVersion": 1,
+  "settingsVersion": 2,
+  "dfu": {
+    "type": "nrf5-secure-dfu-application",
+    "archive_bytes": 53975,
+    "archive_sha256": "c5b837599f672b7a911ba824d7123471a82555d3943d03e3a1a6f24be4da82f7",
+    "application_bytes": 53276,
+    "application_sha256": "fd346e42fb3112b31dc98228f485cc8f66f1b23ac0a5c5790d8cbee248b7097b",
+    "hardware_version": 184428561,
+    "dfu_application_version": 28,
+    "sd_req": [
+      294
+    ],
+    "debug": false,
+    "boot_validation": 3,
+    "signature": "verified-against-supplied-public-key",
+    "p256_public_key_spki_sha256": "003a82184b92083ac0fe673fd56ea6cb2d1f8e053973358a28699c5bd7338df6",
+    "dat_sha256": "a55f3d86414c939307ffe35360ca5af4844ebe7de2500950509d234c78d1a230",
+    "dat_bytes": 210,
+    "zip_members": {
+      "bin_file": "AFE-Lite-App.bin",
+      "dat_file": "AFE-Lite-App.dat"
+    }
+  },
+  "layout": {
+    "bytes": 196608,
+    "appBytes": 53276,
+    "bootloaderBytes": 19756,
+    "bootloaderStart": 167936,
+    "appStart": 102400,
+    "appLimit": 159744,
+    "fdsStart": 159744,
+    "fdsPages": 2,
+    "mbrParams": 188416,
+    "settings": 192512,
+    "sha256": "95e812e9ba5ddf538d068b14623ead83db4c4be89330ddb80f5fe2837b4da8a8",
+    "signerSha256": "003a82184b92083ac0fe673fd56ea6cb2d1f8e053973358a28699c5bd7338df6",
+    "dfuNextVersion": 28
+  },
+  "appMemory": {
+    "app_flash_bytes": 53276,
+    "app_flash_start": 102400,
+    "app_flash_end_exclusive": 155676,
+    "app_flash_limit": 159744,
+    "app_flash_headroom_bytes": 4068,
+    "reference_fds_overlap_bytes": 0,
+    "reference_bootloader_overlap_bytes": 0,
+    "page_rounded_app_bytes": 57344,
+    "reference_single_bank_fits": true,
+    "max_existing_app_bytes_for_reference_dual_bank": 0,
+    "sd_ram_reserved_bytes": 8920,
+    "app_ram_bytes": 15656,
+    "static_ram_bytes": 3696,
+    "heap_reserved_bytes": 4096,
+    "stack_reserved_bytes": 2048,
+    "heap_to_stack_gap_bytes": 5816,
+    "strip_ram_bytes": 1600,
+    "font_flash_bytes": 10571
+  },
+  "bootloaderMemory": {
+    "ramStart": 536879816,
+    "ramTop": 536895488,
+    "staticBytes": 11752,
+    "stackBytes": 2048,
+    "headroomBytes": 1872
+  }
+}
