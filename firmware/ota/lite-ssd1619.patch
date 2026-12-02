@@ -1,0 +1,115 @@
+--- a/EPD/SSD16xx.c
++++ b/EPD/SSD16xx.c
+@@ -17,7 +17,7 @@
+
+ static void _setPartialRamArea(epd_model_t* epd, uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
+     EPD_Write(SSD16xx_ENTRY_MODE, 0x03);  // set ram entry mode: x increase, y increase
+-    if (epd->drv->ic == EPD_DRIVER_IC_SSD1677) {
++    if (epd->ic == DRV_IC_SSD1677) {
+         EPD_Write(SSD16xx_RAM_XPOS, x % 256, x / 256, (x + w - 1) % 256, (x + w - 1) / 256);
+         EPD_Write(SSD16xx_RAM_XCOUNT, x % 256, x / 256);
+     } else {
+@@ -53,7 +53,7 @@
+ }
+
+ static void SSD16xx_Refresh(epd_model_t* epd) {
+-    EPD_Write(SSD16xx_DISP_CTRL1, epd->color == BWR ? 0x80 : 0x40, 0x00);
++    EPD_Write(SSD16xx_DISP_CTRL1, epd->color == COLOR_BWR ? 0x80 : 0x40, 0x00);
+
+     NRF_LOG_DEBUG("[EPD]: refresh begin\n");
+     NRF_LOG_DEBUG("[EPD]: temperature: %d\n", SSD16xx_Read_Temp(epd));
+@@ -93,7 +93,7 @@
+     EPD_WriteCmd(SSD16xx_WRITE_RAM2);
+     for (uint16_t i = 0; i < h; i++) {
+         for (uint16_t j = 0; j < w / 8; j++) {
+-            if (epd->color == BWR)
++            if (epd->color == COLOR_BWR)
+                 EPD_WriteByte(color ? color[j + i * wb] : 0xFF);
+             else
+                 EPD_WriteByte(black[j + i * wb]);
+@@ -101,11 +101,9 @@
+     }
+ }
+
+-void SSD16xx_Write_Ram(epd_model_t* epd, uint8_t cfg, uint8_t* data, uint8_t len) {
+-    bool begin = (cfg >> 4) == 0x00;
+-    bool black = (cfg & 0x0F) == 0x0F;
++void SSD16xx_Write_Ram(epd_model_t* epd, bool begin, bool black, uint8_t* data, uint8_t len) {
+     if (begin) {
+-        if (epd->color == BWR)
++        if (epd->color == COLOR_BWR)
+             EPD_WriteCmd(black ? SSD16xx_WRITE_RAM1 : SSD16xx_WRITE_RAM2);
+         else
+             EPD_WriteCmd(SSD16xx_WRITE_RAM1);
+@@ -118,8 +116,12 @@
+     delay(100);
+ }
+
+-static epd_driver_t epd_drv_ssd1619 = {
+-    .ic = EPD_DRIVER_IC_SSD1619,
++static bool SSD1619_ReadBusy(epd_model_t* epd) {
++    (void)epd;
++    return EPD_ReadBusy();
++}
++
++static const epd_driver_t epd_drv_ssd1619 = {
+     .init = SSD16xx_Init,
+     .clear = SSD16xx_Clear,
+     .write_image = SSD16xx_Write_Image,
+@@ -127,51 +129,14 @@
+     .refresh = SSD16xx_Refresh,
+     .sleep = SSD16xx_Sleep,
+     .read_temp = SSD16xx_Read_Temp,
++    .read_busy = SSD1619_ReadBusy,
+ };
+
+-static epd_driver_t epd_drv_ssd1677 = {
+-    .ic = EPD_DRIVER_IC_SSD1677,
+-    .init = SSD16xx_Init,
+-    .clear = SSD16xx_Clear,
+-    .write_image = SSD16xx_Write_Image,
+-    .write_ram = SSD16xx_Write_Ram,
+-    .refresh = SSD16xx_Refresh,
+-    .sleep = SSD16xx_Sleep,
+-    .read_temp = SSD16xx_Read_Temp,
+-};
+-
+-// SSD1619 400x300 Black/White/Red
+-const epd_model_t epd_ssd1619_420_bwr = {
+-    .id = EPD_SSD1619_420_BWR,
+-    .color = BWR,
++epd_model_t epd_ssd1619_420_bwr = {
++    .id = SSD1619_420_BWR,
++    .color = COLOR_BWR,
+     .drv = &epd_drv_ssd1619,
++    .ic = DRV_IC_SSD1619,
+     .width = 400,
+     .height = 300,
+ };
+-
+-// SSD1619 400x300 Black/White
+-const epd_model_t epd_ssd1619_420_bw = {
+-    .id = EPD_SSD1619_420_BW,
+-    .color = BW,
+-    .drv = &epd_drv_ssd1619,
+-    .width = 400,
+-    .height = 300,
+-};
+-
+-// SSD1677 880x528 Black/White/Red
+-const epd_model_t epd_ssd1677_750_bwr = {
+-    .id = EPD_SSD1677_750_HD_BWR,
+-    .color = BWR,
+-    .drv = &epd_drv_ssd1677,
+-    .width = 880,
+-    .height = 528,
+-};
+-
+-// SSD1677 880x528 Black/White
+-const epd_model_t epd_ssd1677_750_bw = {
+-    .id = EPD_SSD1677_750_HD_BW,
+-    .color = BW,
+-    .drv = &epd_drv_ssd1677,
+-    .width = 880,
+-    .height = 528,
+-};

@@ -1,3 +1,9 @@
+# AFE Lite · v1.9 OTA 構建
+
+- 固定 EPD-nRF5 v1.9 編譯未更改的上游 C 原始碼，並編譯使用 SSD1619 BWR 的 AFE Lite。
+- Lite 驗證 FICR 與 GPIO、支援 v1.9 和 AFE 傳圖分片，以及 5 分鐘刷新下限。
+- 建立 Nordic app-only Experimental 封裝、SHA-256／P-256 查核與 GitHub Actions 構建。硬件部署仍為 Blocked。
+
 # V0.1.1
 
 - 收錄原廠 0x19 的 13-byte 設定、FE59 與 Without Bonds 實機 GATT 證據。

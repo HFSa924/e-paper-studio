@@ -24,3 +24,5 @@ cc -std=c11 -DS112 -Itests/mock -Icore tests/fds.c -o build/test-fds
 build/test-fds
 cc -std=c11 -Wall -Wextra -Werror -Icore -Ibuild tests/picture.c -o build/test-picture
 build/test-picture
+cc -std=c11 -Wall -Wextra -Werror -DAFE_LITE -Icore -Ibuild tests/picture.c -o build/test-picture-lite
+build/test-picture-lite

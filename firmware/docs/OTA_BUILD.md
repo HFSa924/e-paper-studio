@@ -2,6 +2,20 @@
 
 研究構建、實機樣本驗證與發布各有明確入口。當前隨附的 `firmware/ota/evidence.json` 為待查狀態。Studio 的發布清單也為空。
 
+## v1.9 與 AFE Lite 研究 ZIP
+
+從 repository 根目錄執行。使用 Debian 12 的 GNU Arm GCC 12.2.1、binutils 2.40、newlib 3.3.0、Git、patch、Python 3.11 以上及 `cryptography`。建構腳本核對 `v1.9` commit `eba22468c44e089d19d51c56cfebb6730cf359b1` 及官方 Nordic pc-nrfutil 6.1.7 Linux 發布檔 SHA-256。首次會在 `firmware/build/upstream-v19` 建立來源快取，也可用 `--upstream` 指向已有的 clone。
+
+```sh
+python3 -B firmware/ota/upstream_candidates.py build --nrfutil /path/to/nrfutil-linux --output firmware/build/ota-experimental
+python3 -B firmware/ota/upstream_candidates.py verify firmware/build/ota-experimental
+(cd firmware/build/ota-experimental && sha256sum -c SHA256SUMS)
+```
+
+輸出兩份名稱含 `EXPERIMENTAL` 的實際 App-only ZIP、測試公鑰、`analysis.json`、`candidates.json`、容量報告、相容性和恢復指南。官方打包工具輸出 BIN、DAT 及 manifest，獨立驗證器從 ELF LOAD 重建並核對 BIN。相同 ARM 工具與來源下用 `application_sha256` 比對構建；每次的新測試金鑰與 ZIP 時間會改變封裝雜湊。GitHub Actions 執行同一離線建構和回歸，產物位於該次 workflow 的 Artifacts。
+
+研究封裝採用不同於參考 Bootloader 的硬件版本及 SoftDevice 需求，僅供離線檢查。Studio 的 `candidates.json` 對應所紀錄的那批檔案，其他構建以該次的 `SHA256SUMS` 核對。正式兼容性清單為 `catalog.json`。 [官方 Nordic pc-nrfutil 6.1.7](https://github.com/NordicSemiconductor/pc-nrfutil/releases/tag/v6.1.7) · [v1.9 簽章及 Flash 報告](UPSTREAM_OTA_COMPATIBILITY.md)
+
 ## 研究構建
 
 從 repository 根目錄執行。需要 Git、POSIX shell、patch、C11 主機編譯器、Python 3.10+、Pillow、Arm GNU Toolchain 12.2.1 和 newlib-nano。構建使用固定的 EPD-nRF5 commit `7e3196193997bd6a4644610c41d54a76eff88760`，選取 Keil 的 `nRF52811_xxAA` 應用目標。若交叉工具鏈以獨立目錄安裝，可用 `AFE_ARM_C_INCLUDE_PATH` 和 `AFE_ARM_LIBRARY_PATH` 指定僅供 ARM 編譯使用的路徑。

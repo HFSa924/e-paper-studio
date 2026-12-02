@@ -1,8 +1,10 @@
-# Autonomous Firmware Engine V0.1.1 · nRF52811 研究版
+# Autonomous Firmware Engine · nRF52811 研究版
 
 Studio 可把校時、顯示設定和一筆天氣模型資料經 BLE 同步至設備。AFE 透過 RTC、FDS、原生七段字和三色分帶輸出運作。預設完整刷新下限為 5 分鐘，1 分鐘需明確選用實驗策略。賣家標示 nRF52811、1100 mAh 及 Type-C 充電。實機型號、分區和恢復途徑待核實。
 
 V0.1.1 已納入原裝 0x19 的實機 GATT 證據，並在 Studio 設備區提供唯讀 DFU 探索與本機 OTA 指紋檢查。這塊設備已觀察到 FE59 及 Buttonless DFU Without Bonds。發布狀態為 **Blocked**，可用於實機升級及恢復的套件仍待驗證。 [相容性報告](docs/FIRMWARE_COMPATIBILITY.md) · [構建與發布](docs/OTA_BUILD.md) · [iPhone 操作](docs/IOS_DFU_GUIDE.md)
+
+AFE Lite 將同一 AFE 協議移植至固定的 EPD-nRF5 v1.9 SDK 與 SSD1619 全刷流程。這個目標保留既有 GPIO 並限制所有刷新相隔至少 5 分鐘。獨立的 Nordic app-only Experimental ZIP 提供實際 ARM BIN、簽章及容量驗證，請僅離線查閱。 [v1.9 相容性](docs/UPSTREAM_OTA_COMPATIBILITY.md) · [上游與 Lite 研究 ZIP 構建](docs/OTA_BUILD.md#v19-與-afe-lite-研究-zip)
 
 Studio 增補版加入八種抖動 A/B、原生像素與氣象分級比較、位圖編譯器、變數模板和受限開發工具。這些入口與原本的「設備」及「自訂圖片」共用預覽及傳輸流程。硬件欄位、編碼、權限和驗收方式見 [開發增補](docs/DEVELOPMENT_ADDENDUM.md)。
 

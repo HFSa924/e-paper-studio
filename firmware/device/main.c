@@ -419,6 +419,9 @@ static void on_adv_evt(ble_adv_evt_t ble_adv_evt) {
             break;
         case BLE_ADV_EVT_IDLE:
             NRF_LOG_INFO("advertising timeout\n");
+#if defined(AFE_LITE)
+            advertising_start();
+#else
             if (m_epd.config.wakeup_pin != 0xFF) {
                 if (m_epd.config.display_mode == MODE_PICTURE)
                     sleep_mode_enter();
@@ -427,6 +430,7 @@ static void on_adv_evt(ble_adv_evt_t ble_adv_evt) {
             } else {
                 advertising_start();
             }
+#endif
             break;
         default:
             break;

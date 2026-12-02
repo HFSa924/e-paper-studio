@@ -4,6 +4,26 @@
 #include "hardware_profile.h"
 
 #define AFE_IMAGE_IDLE_SECONDS 20u
+#if defined(AFE_LITE)
+typedef enum { PICTURE_WIRE_UNSET, PICTURE_WIRE_V19, PICTURE_WIRE_MODERN } afe_picture_wire_t;
+
+/* v1.9 black starts at 0x0f. 0x00 starts an old red-only upload or continues modern black. */
+static inline bool afe_picture_decode_flags(afe_picture_wire_t *wire, uint8_t *flags) {
+    if (*wire == PICTURE_WIRE_UNSET) {
+        if (*flags == 0x0f || *flags == 0) *wire = PICTURE_WIRE_V19;
+        else if (*flags >= 2 && *flags <= 7 && (*flags & 2)) *wire = PICTURE_WIRE_MODERN;
+        else return false;
+    }
+    if (*wire == PICTURE_WIRE_MODERN) return *flags <= 7;
+    switch (*flags) {
+        case 0x0f: *flags = 2; return true;
+        case 0xff: *flags = 0; return true;
+        case 0x00: *flags = 3; return true;
+        case 0xf0: *flags = 1; return true;
+        default: return false;
+    }
+}
+#endif
 typedef struct {
     uint32_t crc, expected, touched;
     uint16_t received;

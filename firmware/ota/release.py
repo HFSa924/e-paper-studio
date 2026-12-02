@@ -53,7 +53,7 @@ def read_evidence(path):
     return record
 
 
-def app_image(elf):
+def app_image(elf, *, flash_limit=APP_LIMIT):
     """Read ARM ELF LOAD segments into memory without writing a HEX or BIN."""
     binary = read_bounded(elf, 8 * 1024 * 1024)
     require(len(binary) >= 52 and binary[:7] == b"\x7fELF\x01\x01\x01", "Expected little-endian ELF32")
@@ -67,7 +67,7 @@ def app_image(elf):
         if typ != 1 or not length:
             continue
         require(source + length <= len(binary) and length <= memory and
-                APP_START <= address < address + length <= APP_LIMIT, "ELF load bytes outside the research app region")
+                APP_START <= address < address + length <= flash_limit, "ELF load bytes outside the allowed app region")
         segments.append((address, binary[source:source + length]))
     require(segments and min(address for address, _ in segments) == APP_START, "Missing application vector table")
     result = bytearray()

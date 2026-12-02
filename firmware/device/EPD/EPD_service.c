@@ -66,6 +66,20 @@ static uint32_t last_day;
 static bool force_frame;
 static bool low_supply;
 static uint16_t last_rail_mv;
+#if defined(AFE_LITE)
+static const uint8_t board_pins[] = EPD_CFG_52811;
+static bool panel_enabled;
+static bool legacy_upload;
+static uint32_t legacy_touched;
+static afe_picture_wire_t picture_wire;
+
+static bool allow_manual_refresh(void) {
+    uint32_t now = uptime_seconds();
+    if (EPD_Faulted() || EPD_ReadBusy() || !afe_due(&lifetime, now, STANDARD_INFO)) return false;
+    afe_started(&lifetime, now, timestamp() / 86400u);
+    return true;
+}
+#endif
 #ifndef AFE_MIN_RAIL_MV
 #define AFE_MIN_RAIL_MV 0  /* Set only after measuring the board supply rail. */
 #endif
@@ -93,17 +107,29 @@ static void epd_gui_update(void* p_event_data, uint16_t event_size) {
     if(p_epd->config.display_mode==MODE_PICTURE) return;
     bool autonomous=p_epd->config.display_mode==MODE_INFO;
     unsigned policy=(afe_profile()[4]>>1)&7;
+#if defined(AFE_LITE)
+    if (!panel_enabled || (legacy_upload && uptime_seconds() - legacy_touched < AFE_IMAGE_IDLE_SECONDS)) return;
+    if (!autonomous || policy == EXPERIMENTAL_MINUTE) policy = STANDARD_INFO;
+#endif
 #ifdef AFE_SAVER_RAIL_MV
     if(last_rail_mv && last_rail_mv<AFE_SAVER_RAIL_MV && afe_interval(policy)<900)
         policy=BATTERY_SAVER;
 #endif
     uint32_t uptime=uptime_seconds();
     if(afe_picture_active(&picture,uptime)) return;
+#if defined(AFE_LITE)
+    if (EPD_Faulted() || !afe_due(&lifetime, uptime, policy)) return;
+#else
     if(autonomous && EPD_Faulted()) return;
     if(autonomous && !afe_due(&lifetime,uptime,policy)) return;
+#endif
     uint32_t started=app_timer_cnt_get();
     EPD_GPIO_Init();
+#if defined(AFE_LITE)
+    if (EPD_ReadBusy()) {
+#else
     if(autonomous && p_epd->config.model_id==SSD1619_420_BWR && EPD_ReadBusy()) {
+#endif
         EPD_GPIO_Uninit();
         return;
     }
@@ -172,7 +198,12 @@ static void epd_gui_update(void* p_event_data, uint16_t event_size) {
     DrawGUI(&data, autonomous ? write_strip : (buffer_callback)epd->drv->write_image, epd);
     bool refresh=!autonomous || !lifetime.frame_valid || lifetime.frame_crc!=frame_hash;
     if(refresh && !EPD_Faulted()) {
+#if defined(AFE_LITE)
+        if (EPD_ReadBusy()) { EPD_GPIO_Uninit(); return; }
+        afe_started(&lifetime, uptime, data.timestamp / 86400u);
+#else
         if(autonomous) afe_started(&lifetime,uptime,data.timestamp/86400);
+#endif
         epd->drv->refresh(epd);
         if(autonomous && !EPD_Faulted()) {
             lifetime.frame_valid=true;
@@ -194,6 +225,9 @@ static void epd_gui_update(void* p_event_data, uint16_t event_size) {
  */
 static void on_connect(ble_epd_t* p_epd, ble_evt_t* p_ble_evt) {
     p_epd->conn_handle = p_ble_evt->evt.gap_evt.conn_handle;
+#if defined(AFE_LITE)
+    if (!panel_enabled) return;
+#endif
     EPD_GPIO_Init();
 }
 
@@ -208,6 +242,12 @@ static void on_disconnect(ble_epd_t* p_epd, ble_evt_t* p_ble_evt) {
     picture.guarded = false;
     profile_reply_pending = false;
     p_epd->is_notification_enabled = false;
+#if defined(AFE_LITE)
+    if (!panel_enabled) return;
+    legacy_upload = false;
+    picture_wire = PICTURE_WIRE_UNSET;
+    if (EPD_Faulted() || EPD_ReadBusy()) { EPD_GPIO_Uninit(); return; }
+#endif
     if (p_epd->epd) {
         p_epd->epd->drv->sleep(p_epd->epd);
         nrf_delay_ms(200);  // for sleep
@@ -253,6 +293,9 @@ static void epd_service_on_write(ble_epd_t* p_epd, uint8_t* p_data, uint16_t len
     NRF_LOG_DEBUG("[EPD]: on_write LEN=%d\n", length);
     NRF_LOG_HEXDUMP_DEBUG(p_data, length);
     if (p_data == NULL || length <= 0) return;
+#if defined(AFE_LITE)
+    if (!panel_enabled) return;
+#endif
 
     uint8_t command=p_data[0];
     if(command!=EPD_CMD_WRITE_IMAGE && command!=0x44 && command!=0x45 && command!=0x42 &&
@@ -266,6 +309,9 @@ static void epd_service_on_write(ble_epd_t* p_epd, uint8_t* p_data, uint16_t len
             clock_synced=true;
             last_sync=utc;
             force_frame=true;
+#if defined(AFE_LITE)
+            legacy_upload = false;
+#endif
             set_timestamp(utc,offset);
             epd_update_display_mode(p_epd,MODE_INFO);
             ble_epd_on_timer(p_epd,timestamp(),true);
@@ -288,6 +334,7 @@ static void epd_service_on_write(ble_epd_t* p_epd, uint8_t* p_data, uint16_t len
             break;
         }
         case EPD_CMD_SET_PINS:
+#if !defined(AFE_LITE)
             if (length < 8) return;
 
             p_epd->config.mosi_pin = p_data[1];
@@ -303,6 +350,7 @@ static void epd_service_on_write(ble_epd_t* p_epd, uint8_t* p_data, uint16_t len
             EPD_GPIO_Uninit();
             EPD_GPIO_Load(&p_epd->config);
             EPD_GPIO_Init();
+#endif
             break;
 
         case 0x44: {
@@ -322,6 +370,9 @@ static void epd_service_on_write(ble_epd_t* p_epd, uint8_t* p_data, uint16_t len
                 transaction_ack(p_epd,0x44,id,-2);
                 break;
             }
+#if defined(AFE_LITE)
+            legacy_upload = false;
+#endif
             p_epd->epd=epd_init(SSD1619_420_BWR);
             picture=(afe_picture_t){.crc=UINT32_MAX,.expected=afe_u32(p_data+2),
                 .touched=uptime_seconds(),.transaction=id,.guarded=true,.failed=EPD_Faulted()};
@@ -335,7 +386,11 @@ static void epd_service_on_write(ble_epd_t* p_epd, uint8_t* p_data, uint16_t len
                 transaction_ack(p_epd,0x45,p_data[1],-3);
                 break;
             }
+#if defined(AFE_LITE)
+            if (!allow_manual_refresh()) {
+#else
             if(EPD_Faulted() || EPD_ReadBusy()) {
+#endif
                 picture.failed=true;
                 transaction_ack(p_epd,0x45,p_data[1],-2);
                 break;
@@ -349,8 +404,18 @@ static void epd_service_on_write(ble_epd_t* p_epd, uint8_t* p_data, uint16_t len
             break;
 
         case EPD_CMD_INIT:
+#if defined(AFE_LITE)
+            if (EPD_Faulted() || EPD_ReadBusy()) break;
+            picture_wire = PICTURE_WIRE_UNSET;
+            legacy_upload = false;
+#endif
             picture.guarded=false;
             p_epd->epd = epd_init((epd_model_id_t)(length > 1 ? p_data[1] : p_epd->config.model_id));
+#if defined(AFE_LITE)
+            if (!p_epd->epd) break;
+            legacy_upload = true;
+            legacy_touched = uptime_seconds();
+#endif
             if (p_epd->epd->id != p_epd->config.model_id) {
                 p_epd->config.model_id = p_epd->epd->id;
                 epd_config_write(&p_epd->config);
@@ -360,6 +425,10 @@ static void epd_service_on_write(ble_epd_t* p_epd, uint8_t* p_data, uint16_t len
             break;
 
         case EPD_CMD_CLEAR:
+#if defined(AFE_LITE)
+            if (!p_epd->epd || EPD_Faulted() || EPD_ReadBusy()) break;
+            if ((length < 2 || p_data[1]) && !allow_manual_refresh()) break;
+#endif
             lifetime.frame_valid=false;
             epd_update_display_mode(p_epd, MODE_PICTURE);
             if (p_epd->epd) {
@@ -369,22 +438,34 @@ static void epd_service_on_write(ble_epd_t* p_epd, uint8_t* p_data, uint16_t len
             break;
 
         case EPD_CMD_SEND_COMMAND:
+#if !defined(AFE_LITE)
             if (length < 2) return;
             EPD_WriteCmd(p_data[1]);
+#endif
             break;
 
         case EPD_CMD_SEND_DATA:
+#if !defined(AFE_LITE)
             EPD_WriteData(&p_data[1], length - 1);
+#endif
             break;
 
         case EPD_CMD_REFRESH:
             if(picture.guarded) break;
+#if defined(AFE_LITE)
+            if (!p_epd->epd || !allow_manual_refresh()) break;
+            legacy_upload = false;
+#endif
             lifetime.frame_valid=false;
             epd_update_display_mode(p_epd, MODE_PICTURE);
             if (p_epd->epd) p_epd->epd->drv->refresh(p_epd->epd);
             break;
 
         case EPD_CMD_SLEEP:
+#if defined(AFE_LITE)
+            if (EPD_Faulted() || EPD_ReadBusy()) break;
+            legacy_upload = false;
+#endif
             if (p_epd->epd) p_epd->epd->drv->sleep(p_epd->epd);
             break;
 
@@ -396,6 +477,11 @@ static void epd_service_on_write(ble_epd_t* p_epd, uint8_t* p_data, uint16_t len
 
             uint32_t utc = ((uint32_t)p_data[1] << 24) | (p_data[2] << 16) | (p_data[3] << 8) | p_data[4];
             int16_t offset = (length > 5 ? (int8_t)p_data[5] : 8) * 60;
+#if defined(AFE_LITE)
+            if (utc < 946684800u || utc > 4102444799u || offset < -840 || offset > 840 ||
+                (length > 6 && p_data[6] > MODE_STATUS)) break;
+            legacy_upload = false;
+#endif
             force_frame=true;
             clock_synced = true;
             last_sync=utc;
@@ -415,16 +501,26 @@ static void epd_service_on_write(ble_epd_t* p_epd, uint8_t* p_data, uint16_t len
         case EPD_CMD_WRITE_IMAGE: {
             if (length < 3) return;
 
+            uint8_t flags = p_data[1];
+#if defined(AFE_LITE)
+            if (!p_epd->epd || EPD_Faulted() || EPD_ReadBusy()) break;
+            if (!picture.guarded) {
+                uint32_t now = uptime_seconds();
+                if (!legacy_upload || now - legacy_touched >= AFE_IMAGE_IDLE_SECONDS ||
+                    !afe_picture_decode_flags(&picture_wire, &flags)) break;
+                legacy_touched = now;
+            }
+#endif
             if(picture.guarded) {
-                if(!afe_picture_packet(&picture,p_data[1],uptime_seconds())) break;
+                if(!afe_picture_packet(&picture,flags,uptime_seconds())) break;
             } else {
                 lifetime.frame_valid=false;
                 epd_update_display_mode(p_epd, MODE_PICTURE);
             }
             // BIT 0: black/red, BIT 1: begin, BIT 2: rle
-            bool black = (p_data[1] & 0x01) == 0;
-            bool begin = (p_data[1] & 0x02) != 0;
-            bool rle = (p_data[1] & 0x04) != 0;
+            bool black = (flags & 0x01) == 0;
+            bool begin = (flags & 0x02) != 0;
+            bool rle = (flags & 0x04) != 0;
 
             uint16_t data_len = length - 2;
             uint8_t rle_out[UINT8_MAX];
@@ -450,12 +546,23 @@ static void epd_service_on_write(ble_epd_t* p_epd, uint8_t* p_data, uint16_t len
 
         case EPD_CMD_SET_CONFIG:
             if (length < 2) return;
+#if defined(AFE_LITE)
+            if (length > EPD_CONFIG_SIZE + 1u) break;
+            epd_config_t next_config = p_epd->config;
+            memcpy(&next_config, p_data + 1, length - 1);
+            if (memcmp(&next_config, board_pins, sizeof(board_pins)) || next_config.display_mode > MODE_STATUS ||
+                next_config.week_start >= 7) break;
+            p_epd->config = next_config;
+#else
             memcpy(&p_epd->config, &p_data[1], (length - 1 > EPD_CONFIG_SIZE) ? EPD_CONFIG_SIZE : length - 1);
+#endif
             epd_config_write(&p_epd->config);
             break;
 
         case EPD_CMD_SYS_SLEEP:
+#if !defined(AFE_LITE)
             sleep_mode_enter();
+#endif
             break;
 
         case EPD_CMD_SYS_RESET:
@@ -467,9 +574,11 @@ static void epd_service_on_write(ble_epd_t* p_epd, uint8_t* p_data, uint16_t len
             break;
 
         case EPD_CMD_CFG_ERASE:
+#if !defined(AFE_LITE)
             epd_config_clear(&p_epd->config);
             nrf_delay_ms(100);  // required
             NVIC_SystemReset();
+#endif
             break;
 
         default:
@@ -573,6 +682,9 @@ static uint32_t epd_service_init(ble_epd_t* p_epd) {
     add_char_params.read_access = SEC_OPEN;
 
     VERIFY_SUCCESS(characteristic_add(p_epd->service_handle, &add_char_params, &p_epd->app_ver_handles));
+#if defined(AFE_LITE)
+    if (!panel_enabled) return NRF_SUCCESS;
+#endif
     uint8_t caps[] = {'A','F','E',1,31};
     ble_gatts_char_handles_t caps_handles;
     add_char_params.uuid = 0x0004;
@@ -582,6 +694,9 @@ static uint32_t epd_service_init(ble_epd_t* p_epd) {
 }
 
 void ble_epd_sleep_prepare(ble_epd_t* p_epd) {
+#if defined(AFE_LITE)
+    if (!panel_enabled) return;
+#endif
     // Turn off led
     EPD_LED_OFF();
     // Prepare wakeup pin
@@ -600,10 +715,15 @@ uint32_t ble_epd_init(ble_epd_t* p_epd) {
 
     epd_config_init(&p_epd->config);
     epd_config_read(&p_epd->config);
+#if defined(AFE_LITE)
+    if (NRF_FICR->INFO.PART != 0x52811) return epd_service_init(p_epd);
+#endif
 
     // write default config
     if (epd_config_empty(&p_epd->config)) {
-#if defined(S112)
+#if defined(AFE_LITE)
+        memcpy(&p_epd->config, board_pins, sizeof(board_pins));
+#elif defined(S112)
         if (NRF_FICR->INFO.PART == 0x52810) {
             uint8_t cfg[] = EPD_CFG_52810;
             memcpy(&p_epd->config, cfg, sizeof(cfg));
@@ -620,6 +740,10 @@ uint32_t ble_epd_init(ble_epd_t* p_epd) {
         epd_config_write(&p_epd->config);
     }
 
+#if defined(AFE_LITE)
+    panel_enabled = memcmp(&p_epd->config, board_pins, sizeof(board_pins)) == 0;
+    if (!panel_enabled) return epd_service_init(p_epd);
+#endif
     // load config
     EPD_GPIO_Load(&p_epd->config);
 

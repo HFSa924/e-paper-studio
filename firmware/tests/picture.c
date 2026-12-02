@@ -10,6 +10,26 @@ static afe_picture_t start(uint32_t expected, uint32_t time) {
 }
 
 int main(void) {
+#if defined(AFE_LITE)
+    afe_picture_wire_t protocol = PICTURE_WIRE_UNSET;
+    uint8_t legacy[] = {0x0f, 0xff, 0x00, 0xf0};
+    const uint8_t modern[] = {2, 0, 3, 1};
+    for (unsigned i = 0; i < sizeof(legacy); ++i) {
+        assert(afe_picture_decode_flags(&protocol, &legacy[i]));
+        assert(legacy[i] == modern[i]);
+    }
+    uint8_t invalid = 2;
+    assert(!afe_picture_decode_flags(&protocol, &invalid)); // an old client can't switch mid-upload
+    protocol = PICTURE_WIRE_UNSET;
+    for (unsigned i = 0; i < sizeof(modern); ++i) {
+        uint8_t flags = modern[i] | 4u;
+        assert(afe_picture_decode_flags(&protocol, &flags));
+        assert(flags == (modern[i] | 4u));
+    }
+    invalid = 0xff;
+    assert(!afe_picture_decode_flags(&protocol, &invalid));
+    puts("Lite upload: old and current BLE plane flags passed");
+#endif
     for (unsigned x=0;x<AFE_PANEL_BYTES;x++) {
         plane[0][x]=(uint8_t)x;
         plane[1][x]=(uint8_t)(x>>3);

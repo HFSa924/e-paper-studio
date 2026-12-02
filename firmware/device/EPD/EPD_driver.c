@@ -301,6 +301,15 @@ uint16_t EPD_ReadVoltage(void) {
 }
 
 // EPD models
+#if defined(AFE_LITE)
+extern epd_model_t epd_ssd1619_420_bwr;
+
+epd_model_t* epd_init(epd_model_id_t id) {
+    if (id != SSD1619_420_BWR) return NULL;
+    epd_ssd1619_420_bwr.drv->init(&epd_ssd1619_420_bwr);
+    return &epd_ssd1619_420_bwr;
+}
+#else
 extern epd_model_t epd_uc8176_420_bw;
 extern epd_model_t epd_uc8176_420_bwr;
 extern epd_model_t epd_uc8159_583_bw;
@@ -337,3 +346,4 @@ epd_model_t* epd_init(epd_model_id_t id) {
     epd->drv->init(epd);
     return epd;
 }
+#endif
