@@ -15,6 +15,7 @@ const firmwareDiscoveryText = {
 let firmwareDiscovery = null;
 let firmwareCatalog = null;
 let firmwareCatalogFailed = false;
+let experimentalPackages = [];
 let firmwareFile = null;
 let firmwareFileGeneration = 0;
 let firmwareLog = [];
@@ -101,11 +102,14 @@ function updateFirmwareManager(ready, locked) {
   if (!firmwareFile) return;
   const { sha, size } = firmwareFile;
   const match = StudioCore.matchFirmwareFile(firmwareCatalog ?? [], sha, size);
+  const experimental = experimentalPackages.find((file) => file.sha256 === sha && file.bytes === size);
   const result = match
     ? ready && StudioCore.firmwareGattMatch(match.release, match.file, installed)
       ? '套件指紋及 GATT 相符。請按相容性報告核對實機板版及 Bootloader'
       : '套件指紋相符，尚未取得相符的設備 GATT 證據'
-    : '此指紋未列入已驗證套件';
+    : experimental
+      ? 'Experimental · 符合離線驗證的 App-only ZIP · 測試金鑰簽章已核對 · 請勿刷入'
+      : '此指紋未列入已驗證套件';
   changeText('fwChecksum', result + ' · SHA-256 ' + sha);
 }
 
@@ -178,6 +182,29 @@ function bindFirmwareManager() {
       'application/json',
     );
   paintFirmwareLog();
+  fetch('./firmware/ota/candidates.json')
+    .then((response) => {
+      if (!response.ok) throw Error('Experimental OTA catalog');
+      return response.json();
+    })
+    .then((catalog) => {
+      experimentalPackages = StudioCore.experimentalFirmwareCatalog(catalog, 'nrf52811-ssd1619-bwr-420');
+      const rows = experimentalPackages.map((file) => {
+        const row = document.createElement('li');
+        const size = new Intl.NumberFormat('en-US');
+        const name = file.variant === 'upstream' ? 'Upstream v1.9' : 'AFE Lite';
+        const space = file.appHeadroomBytes < 0
+          ? '超出 App 分區 ' + size.format(-file.appHeadroomBytes) + ' B'
+          : file.maxExistingAppBytesForDualBank === 0
+            ? '參考分區僅可單銀行'
+            : '雙銀行須核對既有 App 容量';
+        row.textContent = name + ' · App-only ' + size.format(file.appBytes) + ' B · ' + space + ' · P-256 測試簽章已核對';
+        return row;
+      });
+      $('fwExperiments').replaceChildren(...rows);
+      if (rows.length) updateUI();
+    })
+    .catch(() => changeText('fwExperiments', '暫時無法讀取研究套件資料。'));
   fetch('./firmware/ota/catalog.json')
     .then((response) => {
       if (!response.ok) throw Error('OTA catalog');

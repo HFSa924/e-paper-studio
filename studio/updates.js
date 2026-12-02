@@ -1,7 +1,7 @@
 'use strict';
 
 const appScope = new URL('./', location.href).href;
-const CURRENT_VERSION = '0.3.3';
+const CURRENT_VERSION = '0.3.4';
 let installedManifest = null,
   updateRegistration = null,
   checkAt = null,

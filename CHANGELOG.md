@@ -1,5 +1,11 @@
 # 更新記錄
 
+## 0.3.4 — 上游 OTA 研究構建
+
+- 韌體管理顯示 Upstream v1.9、AFE Lite 的 Experimental 簽章及分區報告。已驗證安裝清單保持獨立。
+- 可重現地建構兩份 nRF52811 ARM 應用並用 Nordic 工具生成 app-only 研究 ZIP。兩份封裝均用離線測試金鑰及非實機識別碼。
+- AFE Lite 固定 SSD1619 BWR、保留 v1.9 與 AFE 傳圖及原生時鐘，將刷新下限設為 5 分鐘。
+
 ## 0.3.3 — 韌體管理
 
 - 設備與維護新增唯讀 FE59／Buttonless DFU 服務探索、韌體與 AFE 能力、OTA ZIP 的本機 SHA-256 比較及查核日誌。

@@ -55,6 +55,20 @@ export function matchFirmwareFile(releases, sha, bytes) {
   return null;
 }
 
+export function experimentalFirmwareCatalog(catalog, profileId) {
+  if (
+    catalog?.schema !== 1 || catalog.status !== 'Experimental' || catalog.profileId !== profileId ||
+    !/^[a-f0-9]{40}$/.test(catalog.upstreamRevision) || !Array.isArray(catalog.candidates)
+  ) throw Error('研究套件清單格式或裝置 Profile 不符');
+  return catalog.candidates.filter((file) =>
+    ['upstream', 'lite'].includes(file?.variant) && /^[\w.-]+-EXPERIMENTAL\.zip$/.test(file.name) &&
+    sha256(file.sha256) && uint32(file.bytes) && file.bytes > 0 && file.bytes <= MAX_DFU_ZIP &&
+    file.packageType === 'application-only' && file.signature === 'ephemeral-p256-verified' &&
+    uint32(file.appBytes) && Number.isInteger(file.appHeadroomBytes) &&
+    (file.maxExistingAppBytesForDualBank === null || uint32(file.maxExistingAppBytesForDualBank)),
+  );
+}
+
 export function firmwareGattMatch(release, file, { configuration, firmware, afe, dfu }) {
   if (
     !/^[A-F0-9]{26}$/.test(configuration) ||

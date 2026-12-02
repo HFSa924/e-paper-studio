@@ -4,7 +4,7 @@
     <link rel="icon" href="data:," />
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>E-Paper Studio V0.3.3</title>
+    <title>E-Paper Studio V0.3.4</title>
     <link rel="stylesheet" href="studio/base.css" />
     <link rel="stylesheet" href="studio/addendum.css" />
     <meta name="theme-color" content="#eeeae2" />
@@ -16,7 +16,7 @@
       <aside class="side-rail">
         <div class="brand">
           <span class="brand-icon" aria-hidden="true"></span>
-          <div><strong>E-Paper Studio</strong><small>V0.3.3</small></div>
+          <div><strong>E-Paper Studio</strong><small>V0.3.4</small></div>
         </div>
         <nav class="primary-nav" aria-label="工作台捷徑">
           <button data-view="home" aria-current="location"><span aria-hidden="true">◫</span>預覽</button>
@@ -921,6 +921,10 @@
                   <input id="fwZip" type="file" accept=".zip,application/zip" />
                   <p id="fwChecksum" class="note" role="status">SHA-256 會在瀏覽器內計算。</p>
                   <ul id="fwPackages" hidden></ul>
+                  <h3>Experimental 研究套件</h3>
+                  <ul id="fwExperiments" class="note"><li>載入研究套件資料</li></ul>
+                  <p class="note">僅供離線查核，請勿在實機上傳送這些 ZIP。</p>
+                  <p><a href="https://github.com/HFSa924/e-paper-studio/blob/main/firmware/docs/UPSTREAM_OTA_COMPATIBILITY.md">查看簽章及分區報告</a></p>
                 </details>
                 <details class="workspace-details">
                   <summary>iPhone 安裝、恢復與驗收</summary>
@@ -928,7 +932,7 @@
                     目前請在 Nordic nRF Connect for Mobile 儲存服務與版本紀錄。套件通過相容性檢查後，
                     使用 Nordic 工具選取已核對的 ZIP；升級和恢復後重新連線，分別核對版本、顯示與離線運作。
                   </p>
-                  <p><a href="https://github.com/HFSa924/e-paper-studio/blob/main/firmware/docs/IOS_DFU_GUIDE.md">查看 iPhone 操作及恢復步驟</a></p>
+                  <p><a href="https://github.com/HFSa924/e-paper-studio/blob/main/firmware/docs/OTA_IPHONE_AND_RECOVERY.md">查看 iPhone 操作及恢復步驟</a></p>
                 </details>
                 <details class="workspace-details">
                   <summary>韌體查核紀錄</summary>
@@ -1289,7 +1293,7 @@
                   <dl class="summary-list">
                     <div>
                       <dt>目前版本</dt>
-                      <dd id="updateCurrent">V0.3.3</dd>
+                      <dd id="updateCurrent">V0.3.4</dd>
                     </div>
                     <div>
                       <dt>最新版本</dt>

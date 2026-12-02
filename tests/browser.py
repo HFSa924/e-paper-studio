@@ -585,10 +585,20 @@ def test_firmware_manager(browser, url):
     assert page.evaluate('dfuWrites === 0 && JSON.stringify(writes) === "[[1]]"')
     page.locator('#fwRecord').click()
     page.locator('#firmwareManager').get_by_text('查核 OTA ZIP', exact=True).click()
+    page.wait_for_function("$('fwExperiments').children.length === 2")
+    assert '超出 App 分區' in page.locator('#fwExperiments').inner_text()
+    assert '參考分區僅可單銀行' in page.locator('#fwExperiments').inner_text()
     data = b'A local fixture that cannot be installed'
     page.locator('#fwZip').set_input_files({'name': 'unlisted.zip', 'mimeType': 'application/zip', 'buffer': data})
     page.wait_for_function("hash => $('fwChecksum').textContent.includes(hash)", arg=sha256(data).hexdigest())
     assert '未列入' in page.locator('#fwChecksum').inner_text()
+    if ota_bundle := os.environ.get('AFE_EXPERIMENTAL_OTA_BUNDLE'):
+        catalog = json.loads((ROOT / 'firmware/ota/candidates.json').read_text())
+        for entry in catalog['candidates']:
+            page.locator('#fwZip').set_input_files(Path(ota_bundle) / entry['name'])
+            page.wait_for_function("hash => $('fwChecksum').textContent.includes(hash)", arg=entry['sha256'])
+            assert 'Experimental' in page.locator('#fwChecksum').inner_text()
+            assert 'Blocked' in page.locator('#fwRelease').inner_text()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     page.evaluate('dfuVisible=false')
     page.locator('#fwInspect').click()

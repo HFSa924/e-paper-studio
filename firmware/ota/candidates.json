@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "status": "Experimental",
+  "profileId": "nrf52811-ssd1619-bwr-420",
+  "upstreamRevision": "eba22468c44e089d19d51c56cfebb6730cf359b1",
+  "candidates": [
+    {
+      "variant": "upstream",
+      "name": "EPD-nRF5-v1.9-nRF52811-upstream-ota-EXPERIMENTAL.zip",
+      "sha256": "c0b30435d5438fec3b35470bd83e46f3249935101138aad2f806fe95abbae75a",
+      "bytes": 66163,
+      "appBytes": 65552,
+      "appHeadroomBytes": -8208,
+      "maxExistingAppBytesForDualBank": null,
+      "packageType": "application-only",
+      "signature": "ephemeral-p256-verified"
+    },
+    {
+      "variant": "lite",
+      "name": "AFE-Lite-nRF52811-SSD1619-ota-EXPERIMENTAL.zip",
+      "sha256": "753a8b1dba1b25be6efd70f18582935f2098e87a01d0e9bcaadfd36538c9cd87",
+      "bytes": 54075,
+      "appBytes": 53464,
+      "appHeadroomBytes": 3880,
+      "maxExistingAppBytesForDualBank": 0,
+      "packageType": "application-only",
+      "signature": "ephemeral-p256-verified"
+    }
+  ]
+}
