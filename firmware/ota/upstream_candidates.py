@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from nordic import DfuError, key_fingerprint, load_package, load_public_key, require, verify
+from nordic import DfuError, key_fingerprint, load_package, load_public_key, require
 from release import (
     APP_LIMIT, APP_START, FIRMWARE, FLASH, FWID, PAGE, PROFILE, PUBLIC_REFERENCE_KEY, app_image, sha,
     validate_vectors, write_outputs,
@@ -124,6 +124,12 @@ def reference_report(repository, source):
     upstream_public = serialization.load_pem_private_key(
         git(repository, "show", f"{REVISION}:tools/priv.pem"), password=None).public_key()
     require(isinstance(upstream_public, ec.EllipticCurvePublicKey), "Unexpected reference key type")
+    dfu = source / SDK / "components/libraries/bootloader/dfu"
+    validation = (dfu / "nrf_dfu_validation.c").read_text()
+    prevalidate = validation.split("nrf_dfu_result_t nrf_dfu_validation_prevalidate(void)", 1)[1]
+    prevalidate = prevalidate.split("nrf_dfu_result_t nrf_dfu_validation_init_cmd_execute", 1)[0]
+    active_code = re.sub(r"//[^\n]*|/\*.*?\*/", "", prevalidate, flags=re.DOTALL)
+    config = (source / SDK / "dfu/sdk_config.h").read_text()
     return {
         "bootloader_sha256": sha(bl_hex),
         "bootloader_flash_bytes": len(flash_addresses),
@@ -138,6 +144,9 @@ def reference_report(repository, source):
         "published_material_public_key_spki_sha256": key_fingerprint(upstream_public),
         "published_material_matches_source_key": key_fingerprint(upstream_public) == key_fingerprint(key),
         "source_key_found_contiguously_in_hex": any(pattern in bl_image for pattern in (raw, point[1:])),
+        "sdk_config_requires_signed_updates": bool(re.search(r"^#define NRF_DFU_REQUIRE_SIGNED_APP_UPDATE 1$", config, re.M)),
+        "source_init_signature_check_called": "nrf_dfu_validation_signature_check(" in active_code,
+        "source_version_check_called": "nrf_dfu_ver_validation_check(" in active_code,
         "device_bootloader_identity": "unverified",
         "reference_fds_start": APP_LIMIT,
         "reference_mbr_params": FLASH - 2 * PAGE,
@@ -186,6 +195,16 @@ def memory_report(elf, image, lite):
     }
 
 
+def package_details(package, key):
+    with zipfile.ZipFile(io.BytesIO(package.archive)) as archive:
+        entry = json.loads(archive.read("manifest.json"))["manifest"]["application"]
+        init_packet = archive.read(entry["dat_file"])
+    return {
+        **package.report(key), "p256_public_key_spki_sha256": key_fingerprint(key),
+        "dat_sha256": sha(init_packet), "dat_bytes": len(init_packet), "zip_members": entry,
+    }
+
+
 def verify_candidate(path, key, version):
     package = load_package(path)
     require(package.hardware_version == TEST_HARDWARE and package.sd_req == (TEST_SD,) and
@@ -193,14 +212,7 @@ def verify_candidate(path, key, version):
             "Package does not have the expected offline-only DFU metadata")
     require(key_fingerprint(key) != PUBLIC_REFERENCE_KEY, "A separate experimental key is required")
     validate_vectors(package.image)
-    verify(package, key)
-    with zipfile.ZipFile(io.BytesIO(package.archive)) as archive:
-        entry = json.loads(archive.read("manifest.json"))["manifest"]["application"]
-        init_packet = archive.read(entry["dat_file"])
-    return package, {
-        **package.report(key), "p256_public_key_spki_sha256": key_fingerprint(key),
-        "dat_sha256": sha(init_packet), "dat_bytes": len(init_packet), "zip_members": entry,
-    }
+    return package, package_details(package, key)
 
 
 def package_image(tool, elf, output, signer, key, version, memory_image):

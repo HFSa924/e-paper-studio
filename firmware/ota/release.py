@@ -104,11 +104,10 @@ def bank_space(size, installed_size, boot):
     return "dual" if dual and policy != "single-only" else "single"
 
 
-def check_evidence(record, recovery_path, key_path, image, version):
-    board, boot, approved = (record.get(key) for key in ("board", "bootloader", "recovery"))
+def check_target(record, key_path):
+    board, boot = record.get("board"), record.get("bootloader")
     require(board and referenced(board), "缺少實機 FICR、PCB 及面板的核實紀錄")
     require(boot and referenced(boot), "缺少已安裝 Bootloader、SoftDevice、Flash 分區及驗證規則")
-    require(approved and referenced(approved), "缺少相同組合的原廠恢復與中斷測試紀錄")
     require(board.get("profile") == PROFILE["id"] and board.get("part") == "52811" and
             isinstance(board.get("revision"), str) and bool(board["revision"].strip()) and
             board.get("flash_bytes") == FLASH and board.get("ram_bytes") == RAM and
@@ -124,22 +123,30 @@ def check_evidence(record, recovery_path, key_path, image, version):
             APP_START < address - preserved < address <= FLASH - 3 * PAGE and
             preserved >= FDS_BYTES and boot.get("fds_start") == address - FDS_BYTES,
             "實機 Bootloader／FDS 範圍或 DFU 保留區不符")
+    require(boot.get("signed_updates") is True, "未證實已安裝 Bootloader 強制驗證 DFU 簽章")
+    require(boot.get("public_key_sha256") != PUBLIC_REFERENCE_KEY, "上游參考金鑰的私鑰已公開")
     require(digest(boot.get("sha256")) and digest(boot.get("public_key_sha256")) and
-            boot["public_key_sha256"] != PUBLIC_REFERENCE_KEY and boot.get("signed_updates") is True and
             type(boot.get("signed_boot")) is bool and type(boot.get("prevent_downgrade")) is bool and
             type(boot.get("accept_same_version")) is bool and uint(boot.get("hardware_version")) and
             uint(boot.get("installed_dfu_version")) and uint(boot.get("installed_app_bytes")) and
             8 <= boot["installed_app_bytes"] <= address - preserved - APP_START and
             boot.get("bank_policy") in ("dual-only", "single-only", "single-fallback"),
             "缺少可信的簽署、應用版本、銀行模式或可驗證的 Bootloader 身分")
+    require(key_path, "缺少設備信任的公開金鑰")
+    key = load_public_key(read_bounded(key_path, 8192))
+    require(key_fingerprint(key) == boot["public_key_sha256"], "公開金鑰指紋與實機證據不符")
+    return board, boot, key
+
+
+def check_evidence(record, recovery_path, key_path, image, version):
+    board, boot, key = check_target(record, key_path)
+    approved = record.get("recovery")
+    require(approved and referenced(approved), "缺少相同組合的原廠恢復與中斷測試紀錄")
     require(approved.get("gatt_version") == PROFILE["legacyVersion"] and
             approved.get("bootloader_sha256") == boot["sha256"] and digest(approved.get("archive_sha256")) and
             approved.get("preserved_fds_verified") is True,
             "恢復驗證必須對應此 Bootloader 並核對原廠 0x19 與 FDS")
-    require(recovery_path and key_path, "請提供已驗證的原廠恢復 ZIP 及設備信任的公開金鑰")
-
-    key = load_public_key(read_bounded(key_path, 8192))
-    require(key_fingerprint(key) == boot["public_key_sha256"], "公開金鑰指紋與實機證據不符")
+    require(recovery_path, "請提供已驗證的原廠恢復 ZIP")
     recovery = load_package(recovery_path)
     require(sha(recovery.archive) == approved["archive_sha256"], "恢復 ZIP 指紋與實機紀錄不符")
     check_package(recovery, boot, key)

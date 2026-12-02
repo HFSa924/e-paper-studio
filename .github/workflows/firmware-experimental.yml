@@ -2,6 +2,11 @@ name: nRF52811 Experimental OTA build
 
 on:
   workflow_dispatch:
+    inputs:
+      include_offline_zip_fixtures:
+        description: Also build the archived offline-only Nordic ZIP examples
+        type: boolean
+        default: false
   push:
     paths:
       - firmware/**
@@ -33,7 +38,12 @@ jobs:
             https://github.com/NordicSemiconductor/pc-nrfutil/releases/download/v6.1.7/nrfutil-linux -o /tmp/afe-nrfutil
           printf '%s  %s\n' f45cf2f552d2ccbe5dc045a1e0725415d7e65c7ebd813ad4555f21c448cf8065 /tmp/afe-nrfutil | sha256sum -c -
           chmod +x /tmp/afe-nrfutil
-      - name: Compile and verify both app-only ZIPs
+      - name: Compile AFE Lite and verify the direct OTA preflight reports
+        run: |
+          python3 -B firmware/ota/direct_ota.py build --output firmware/build/direct-preflight
+          (cd firmware/build/direct-preflight && sha256sum -c SHA256SUMS)
+      - name: Compile and verify the archived offline ZIP examples
+        if: ${{ inputs.include_offline_zip_fixtures }}
         run: |
           python3 -B firmware/ota/upstream_candidates.py build --nrfutil /tmp/afe-nrfutil --output firmware/build/ota-experimental
           python3 -B firmware/ota/upstream_candidates.py verify firmware/build/ota-experimental
@@ -45,6 +55,12 @@ jobs:
           sh firmware/build.sh
           python3 -B firmware/tests/ota.py
       - uses: actions/upload-artifact@v4
+        with:
+          name: nRF52811-Direct-OTA-Preflight
+          path: firmware/build/direct-preflight/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.include_offline_zip_fixtures }}
         with:
           name: nRF52811-OTA-Experimental-Offline-Only
           path: firmware/build/ota-experimental/

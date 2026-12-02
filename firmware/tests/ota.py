@@ -17,6 +17,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, utils
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ota"))
 from nordic import DfuError, key_fingerprint, load_package, verify
+import direct_ota
 import release
 
 
@@ -207,6 +208,82 @@ class OtaTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertEqual(json.loads(result.stderr)["status"], "Blocked")
         self.assertFalse(out.exists())
+
+    def direct_fixture(self, *, size=53464):
+        record, _ = self.fixture()
+        record.pop("recovery")
+        boot = record["bootloader"]
+        boot["signature_verification"] = {
+            "reference": "Host fixture only", "bootloader_sha256": boot["sha256"], "enforced": True,
+        }
+        image = self.image.ljust(size, b"\xff")
+        elf = elf_bytes(image)
+        build = self.root / "build"
+        build.mkdir()
+        (build / direct_ota.IMAGE).write_bytes(elf)
+        (build / "manifest.json").write_text(json.dumps({
+            "mode": "experimental-direct-ota", "profileId": release.PROFILE["id"],
+            "expectedDfu": direct_ota.EXPECTED_DFU, "elfSha256": release.sha(elf),
+            "applicationSha256": release.sha(image),
+        }))
+        package(self.archive, image, self.private)
+        return record, SimpleNamespace(
+            build=build, candidate=self.archive, candidate_sha256=release.sha(self.archive.read_bytes()),
+            public_key=self.public_path, accept_permanent_loss=True, output=self.root / "direct",
+        )
+
+    def test_direct_single_bank_preserves_authorized_zip_without_recovery(self):
+        record, args = self.direct_fixture()
+        manifest = direct_ota.prepare(args, record)
+        self.assertEqual(manifest["status"], "Experimental")
+        self.assertFalse(manifest["hardwareTested"])
+        self.assertEqual(manifest["dfuBank"], "single")
+        self.assertTrue(manifest["permanentLossAccepted"])
+        self.assertEqual(manifest["dfu"]["application_bytes"], 53464)
+        output = args.output / direct_ota.DIRECT_NAME
+        self.assertEqual(output.read_bytes(), self.archive.read_bytes())
+        self.assertIn(release.sha(output.read_bytes()), (args.output / "SHA256SUMS").read_text())
+
+    def test_direct_risk_acceptance_requires_trust_for_exact_bootloader(self):
+        record, args = self.direct_fixture()
+        args.accept_permanent_loss = False
+        with self.assertRaisesRegex(DfuError, "永久損壞"):
+            direct_ota.prepare(args, record)
+        args.accept_permanent_loss = True
+        boot = record["bootloader"]
+        boot["signature_verification"]["bootloader_sha256"] = "b" * 64
+        with self.assertRaisesRegex(DfuError, "簽章執行證據"):
+            direct_ota.prepare(args, record)
+        boot["signature_verification"]["bootloader_sha256"] = boot["sha256"]
+        boot["signed_updates"] = False
+        with self.assertRaisesRegex(DfuError, "未證實.*強制驗證"):
+            direct_ota.prepare(args, record)
+        boot["signed_updates"] = True
+        boot["public_key_sha256"] = release.PUBLIC_REFERENCE_KEY
+        with self.assertRaisesRegex(DfuError, "私鑰已公開"):
+            direct_ota.prepare(args, record)
+        self.assertFalse(args.output.exists())
+
+    def test_direct_rejects_incompatible_version_bank_and_bytes(self):
+        record, args = self.direct_fixture()
+        boot = record["bootloader"]
+        boot["installed_dfu_version"] = 28
+        with self.assertRaisesRegex(DfuError, "實機版本規則"):
+            direct_ota.prepare(args, record)
+        boot["installed_dfu_version"] = 25
+        boot["bank_policy"] = "dual-only"
+        with self.assertRaisesRegex(DfuError, "dual bank"):
+            direct_ota.prepare(args, record)
+        boot["bank_policy"] = "single-fallback"
+        args.candidate_sha256 = "0" * 64
+        with self.assertRaisesRegex(DfuError, "候選 ZIP 的 SHA-256"):
+            direct_ota.prepare(args, record)
+        candidate = load_package(self.archive)
+        package(self.archive, candidate.image[:-1] + b"\x00", self.private)
+        args.candidate_sha256 = release.sha(self.archive.read_bytes())
+        with self.assertRaisesRegex(DfuError, "BIN 與構建的 ARM 映像不同"):
+            direct_ota.prepare(args, record)
+        self.assertFalse(args.output.exists())
 
 
 if __name__ == "__main__":

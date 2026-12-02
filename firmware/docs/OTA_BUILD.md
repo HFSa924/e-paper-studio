@@ -2,6 +2,8 @@
 
 研究構建、實機樣本驗證與發布各有明確入口。當前隨附的 `firmware/ota/evidence.json` 為待查狀態。Studio 的發布清單也為空。
 
+可犧牲樣機的單銀行流程可使用 Experimental Direct OTA。此模式的設備與簽章審核、目前狀態及 iPhone 步驟有獨立文件。 [Experimental Direct OTA](EXPERIMENTAL_DIRECT_OTA.md)
+
 ## v1.9 與 AFE Lite 研究 ZIP
 
 從 repository 根目錄執行。使用 Debian 12 的 GNU Arm GCC 12.2.1、binutils 2.40、newlib 3.3.0、Git、patch、Python 3.11 以上及 `cryptography`。建構腳本核對 `v1.9` commit `eba22468c44e089d19d51c56cfebb6730cf359b1` 及官方 Nordic pc-nrfutil 6.1.7 Linux 發布檔 SHA-256。首次會在 `firmware/build/upstream-v19` 建立來源快取，也可用 `--upstream` 指向已有的 clone。

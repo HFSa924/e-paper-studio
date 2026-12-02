@@ -1,3 +1,9 @@
+# AFE Lite · Experimental Direct OTA
+
+- 加入接受單銀行風險的審核流程。已授權簽署的 ZIP 通過實機身份、公鑰、映像、分區及版本驗證後才匯出。
+- 固定 SSD1619 BWR 渲染分支，將 Lite heap 預留由 8 KiB 降至 4 KiB，沿用 1,600 B 分帶緩衝。
+- 自動構建發布 ARM 分區、DFU 參考 metadata 與 SHA‑256 報告，記錄 v1.9 簽章源碼差異。實機簽署相容性仍待核實。
+
 # AFE Lite · v1.9 OTA 構建
 
 - 固定 EPD-nRF5 v1.9 編譯未更改的上游 C 原始碼，並編譯使用 SSD1619 BWR 的 AFE Lite。

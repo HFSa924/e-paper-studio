@@ -6,6 +6,8 @@ V0.1.1 已納入原裝 0x19 的實機 GATT 證據，並在 Studio 設備區提�
 
 AFE Lite 將同一 AFE 協議移植至固定的 EPD-nRF5 v1.9 SDK 與 SSD1619 全刷流程。這個目標保留既有 GPIO 並限制所有刷新相隔至少 5 分鐘。獨立的 Nordic app-only Experimental ZIP 提供實際 ARM BIN、簽章及容量驗證，請僅離線查閱。 [v1.9 相容性](docs/UPSTREAM_OTA_COMPATIBILITY.md) · [上游與 Lite 研究 ZIP 構建](docs/OTA_BUILD.md#v19-與-afe-lite-研究-zip)
 
+Experimental Direct OTA 支援明確接受永久損壞風險後，以可信簽署的 Application-only ZIP 審核單銀行樣機部署。公開 CI 產出實際 ARM 的 manifest、記憶體圖與校驗碼。`NRF_EPD_A2BB` 的已安裝 Bootloader 簽章仍待核實。 [Experimental 審核與 iPhone 指南](docs/EXPERIMENTAL_DIRECT_OTA.md)
+
 Studio 增補版加入八種抖動 A/B、原生像素與氣象分級比較、位圖編譯器、變數模板和受限開發工具。這些入口與原本的「設備」及「自訂圖片」共用預覽及傳輸流程。硬件欄位、編碼、權限和驗收方式見 [開發增補](docs/DEVELOPMENT_ADDENDUM.md)。
 
 ### 取得與重現
